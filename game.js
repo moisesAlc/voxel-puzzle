@@ -12,7 +12,7 @@ const geometry=new RoundedBoxGeometry(.96,.96,.96,2,.075);
 const group=new THREE.Group();scene.add(group);const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],key=(x,y,z)=>`${x},${y},${z}`;
 let vox,slots,queue,removed,ended,flights=[],last=0;
 function reset(){
-  stopHaptics();lastHaptic=-Infinity;clearParticles();
+  stopHaptics();lastHaptic=-Infinity;lastCollectorChime=-Infinity;clearParticles();
   for(const e of $('slots').children)if(e.getAnimations)e.getAnimations().forEach(a=>a.cancel());
   group.clear();for(const f of flights)f.node.remove();flights=[];vox=new Map();slots=Array(5).fill(null);queue=[];removed=0;ended=false;
   const min=[0,1,2].map(i=>Math.min(...model.voxels.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...model.voxels.map(v=>v[i])));
@@ -82,6 +82,27 @@ function playPop(delay = 0) {
   source.connect(popGain);
   source.onended = () => source.disconnect();
   source.start(popContext.currentTime + delay);
+}
+
+// GF-06: original, soft ascending chime for a completed collector.
+let lastCollectorChime=-Infinity;
+function playCollectorComplete(){
+  if(!popGain||popContext?.state!=='running'||document.hidden)return;
+  const now=popContext.currentTime;
+  // Coalesce completions arriving together, avoiding stacked chimes.
+  if(now-lastCollectorChime<.24)return;
+  lastCollectorChime=now;
+  for(const [i,freq] of [523.25,659.25,783.99].entries()){
+    const start=now+i*.065, duration=.15;
+    const tone=popContext.createOscillator(), envelope=popContext.createGain();
+    tone.type='sine';tone.frequency.value=freq;
+    envelope.gain.setValueAtTime(.0001,start);
+    envelope.gain.exponentialRampToValueAtTime(.48,start+.012);
+    envelope.gain.exponentialRampToValueAtTime(.0001,start+duration);
+    tone.connect(envelope);envelope.connect(popGain);
+    tone.onended=()=>{tone.disconnect();envelope.disconnect()};
+    tone.start(start);tone.stop(start+duration+.01);
+  }
 }
 
 // GF-01: screen-space flight continues outside the WebGL canvas to the actual collector.
@@ -226,7 +247,8 @@ function animateFlights(now){
       let completed=false;
       if(s){s.pending--;removed++;if(!s.n&&!s.pending){slots[f.slot]=null;completedCollector=true;completed=true;}}
       burstParticles(tx,ty,f.color,completed,now);
-      playPop();impacted.add(f.slot);changed=true;
+      if(completed)playCollectorComplete();else playPop();
+      impacted.add(f.slot);changed=true;
     }
   }
   flights=flights.filter(f=>!f.done);
