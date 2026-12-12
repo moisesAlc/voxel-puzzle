@@ -12,6 +12,7 @@ const geometry=new RoundedBoxGeometry(.96,.96,.96,2,.075);
 const group=new THREE.Group();scene.add(group);const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],key=(x,y,z)=>`${x},${y},${z}`;
 let vox,slots,queue,removed,ended,flights=[],last=0;
 function reset(){
+  for(const e of $('slots').children)if(e.getAnimations)e.getAnimations().forEach(a=>a.cancel());
   group.clear();for(const f of flights)f.node.remove();flights=[];vox=new Map();slots=Array(5).fill(null);queue=[];removed=0;ended=false;
   const min=[0,1,2].map(i=>Math.min(...model.voxels.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...model.voxels.map(v=>v[i])));
   const center=min.map((v,i)=>(v+max[i])/2);
@@ -44,7 +45,7 @@ async function loadLevel(index){
   reset();
 }
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
-function ui(){ $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;$('slots').replaceChildren(...slots.map(s=>{let e=document.createElement('div');e.className='slot';if(s){e.style.background=colors[s.c];e.textContent=s.n+(s.pending||0)}return e}));$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null);b.onclick=()=>{slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui()};return b}));}
+function ui(){ $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null);b.onclick=()=>{slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui()};return b}));}
 // Randomized voxel collection SFX, independent of background music.
 const POP_VOLUME = 0.18;
 let popContext, popGain, popBuffers = [], popLoading;
@@ -84,6 +85,21 @@ function playPop(delay = 0) {
 
 // GF-01: screen-space flight continues outside the WebGL canvas to the actual collector.
 const FLIGHT_MS=360;
+// GF-03: elastic deformation, approximately preserving projected area.
+const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+function flightStretch(t){
+  if(reducedMotion.matches)return 1;
+  if(t<.16)return 1-.18*Math.sin(Math.PI*t/.16);
+  if(t<.78)return 1+.30*Math.sin(Math.PI*(t-.16)/.62);
+  return 1-.28*Math.sin(Math.PI*(t-.78)/.22);
+}
+function pulseCollector(slot){
+  if(reducedMotion.matches)return;
+  const target=$('slots').children[slot];
+  if(!target||!target.animate)return;
+  if(target.getAnimations)target.getAnimations().forEach(a=>a.cancel());
+  target.animate([{transform:'scale(1.06,.93)'},{transform:'scale(.98,1.03)',offset:.55},{transform:'scale(1)'}],{duration:150,easing:'ease-out'});
+}
 function launchVoxel(v,slot,delay){
   camera.updateMatrixWorld();
   const p=v.mesh.getWorldPosition(new THREE.Vector3());
@@ -105,7 +121,7 @@ function finishGame(){
   if(!vox.size&&!flights.length&&!ended){ended=true;say('Você venceu!');$('next-level').hidden=false;ui();}
 }
 function animateFlights(now){
-  let changed=false;
+  let changed=false;const impacted=new Set();
   for(const f of flights){
     const target=$('slots').children[f.slot];
     if(now<f.start)continue;
@@ -124,15 +140,20 @@ function animateFlights(now){
     const y=u*u*f.y+2*u*eased*cy+eased*eased*ty;
     const scale=THREE.MathUtils.lerp(f.size/20,.42,eased);
     f.node.style.visibility='visible';
-    f.node.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+scale+')';
+    const tangentX=2*(u*(cx-f.x)+eased*(tx-cx));
+    const tangentY=2*(u*(cy-f.y)+eased*(ty-cy));
+    const angle=Math.atan2(tangentY,tangentX);
+    const stretch=flightStretch(t);
+    // Rotate the deformation axis along the path, while retaining the cube's own orientation.
+    f.node.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+scale+') rotate('+angle+'rad) scale('+stretch+','+(1/stretch)+') rotate('+(-angle)+'rad)';
     if(t===1){
       f.node.remove();f.done=true;const s=slots[f.slot];
       if(s){s.pending--;removed++;if(!s.n&&!s.pending)slots[f.slot]=null;}
-      playPop();changed=true;
+      playPop();impacted.add(f.slot);changed=true;
     }
   }
   flights=flights.filter(f=>!f.done);
-  if(changed)ui();
+  if(changed){ui();for(const slot of impacted)pulseCollector(slot);}
   finishGame();
 }
 function tick(){
