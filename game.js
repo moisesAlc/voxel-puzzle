@@ -12,6 +12,7 @@ const geometry=new RoundedBoxGeometry(.96,.96,.96,2,.075);
 const group=new THREE.Group();scene.add(group);const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],key=(x,y,z)=>`${x},${y},${z}`;
 let vox,slots,queue,removed,ended,flights=[],last=0;
 function reset(){
+  hideVictory();
   stopHaptics();lastHaptic=-Infinity;clearParticles();
   for(const e of $('slots').children)if(e.getAnimations)e.getAnimations().forEach(a=>a.cancel());
   group.clear();for(const f of flights)f.node.remove();flights=[];vox=new Map();slots=Array(5).fill(null);queue=[];removed=0;ended=false;
@@ -192,8 +193,42 @@ function launchVoxel(v,slot,delay){
   group.remove(v.mesh);
   flights.push({node,x,y,size,slot,color:colors[v.c],start:performance.now()+delay});
 }
+// GF-07: visual-only victory celebration; no audio changes.
+const victoryPanel=document.createElement('section');
+victoryPanel.hidden=true;
+victoryPanel.setAttribute('aria-label','Fase concluída');
+Object.assign(victoryPanel.style,{position:'absolute',inset:'0',zIndex:'2',alignItems:'center',justifyContent:'center',padding:'12px',textAlign:'center'});
+host.style.position='relative';
+const victoryCard=document.createElement('div');
+Object.assign(victoryCard.style,{background:'linear-gradient(145deg,#56328f,#302052)',border:'2px solid #d5adff',borderRadius:'20px',padding:'20px',width:'min(100%,310px)',boxShadow:'0 12px 36px #0006'});
+const trophy=document.createElement('div');trophy.textContent='🏆';trophy.setAttribute('aria-hidden','true');trophy.style.fontSize='42px';
+const victoryTitle=document.createElement('h2');victoryTitle.textContent='Fase concluída!';victoryTitle.style.margin='8px 0';
+const victoryStats=document.createElement('p');victoryStats.style.color='#e8d5ff';
+const victoryNext=document.createElement('button');victoryNext.type='button';victoryNext.style.background='#8050c9';victoryNext.style.width='100%';
+victoryNext.onclick=async()=>{victoryNext.disabled=true;try{await loadLevel((level+1)%levels.length)}catch(e){say(e.message);victoryStats.textContent=e.message;victoryNext.disabled=false}};
+victoryCard.append(trophy,victoryTitle,victoryStats,victoryNext);victoryPanel.append(victoryCard);host.append(victoryPanel);
+function hideVictory(){
+  victoryPanel.hidden=true;victoryPanel.style.display='none';
+  if(victoryCard.getAnimations)victoryCard.getAnimations().forEach(a=>a.cancel());
+  victoryNext.disabled=false;
+}
+function showVictory(){
+  victoryStats.textContent=model.name+' · '+removed+' cubos coletados';
+  victoryNext.textContent=level===levels.length-1?'Voltar à fase 01':'Próxima fase →';
+  victoryPanel.hidden=false;victoryPanel.style.display='flex';
+  if(reducedMotion.matches)return;
+  if(victoryCard.animate)victoryCard.animate([{opacity:0,transform:'translateY(14px) scale(.85)'},{opacity:1,transform:'translateY(0) scale(1.04)',offset:.72},{opacity:1,transform:'scale(1)'}],{duration:420,easing:'ease-out'});
+  if(!particleCtx||document.hidden)return;
+  const rect=host.getBoundingClientRect(),now=performance.now();
+  const palette=['#ffcf55','#ff80c8','#a78bfa','#63e6be','#fff2d7',...colors];
+  particles.length=0;
+  for(let i=0;i<Math.min(72,PARTICLE_LIMIT);i++){
+    const side=i%2===0?-1:1;
+    particles.push({x:rect.left+rect.width*(side<0?.18:.82),y:rect.top+rect.height*.68,vx:side*(20+Math.random()*80),vy:-170-Math.random()*190,color:palette[i%palette.length],size:4+Math.random()*5,rotation:Math.random()*Math.PI,spin:(Math.random()-.5)*12,born:now,life:1000+Math.random()*550});
+  }
+}
 function finishGame(){
-  if(!vox.size&&!flights.length&&!ended){ended=true;say('Você venceu!');$('next-level').hidden=false;ui();}
+  if(!vox.size&&!flights.length&&!ended){ended=true;say('Você venceu!');$('next-level').hidden=false;ui();showVictory();}
 }
 function animateFlights(now){
   let changed=false,completedCollector=false;const impacted=new Set();
