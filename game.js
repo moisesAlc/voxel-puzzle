@@ -112,8 +112,16 @@ function animateFlights(now){
     if(!target)continue;
     const rect=target.getBoundingClientRect();
     const t=Math.min(1,(now-f.start)/FLIGHT_MS), eased=t*t*(3-2*t);
-    const x=THREE.MathUtils.lerp(f.x,rect.left+rect.width/2,eased);
-    const y=THREE.MathUtils.lerp(f.y,rect.top+rect.height/2,eased);
+    // GF-02: quadratic Bezier arc, with a bounded sideways lift.
+    const tx=rect.left+rect.width/2,ty=rect.top+rect.height/2;
+    const dx=tx-f.x,dy=ty-f.y;
+    const bend=Math.min(85,Math.hypot(dx,dy)*.28);
+    const side=f.slot<2?-1:f.slot>2?1:(dx<0?-1:1);
+    const cx=THREE.MathUtils.clamp((f.x+tx)/2+side*bend,8,Math.max(8,window.innerWidth-8));
+    const cy=(f.y+ty)/2-Math.min(55,bend*.65);
+    const u=1-eased;
+    const x=u*u*f.x+2*u*eased*cx+eased*eased*tx;
+    const y=u*u*f.y+2*u*eased*cy+eased*eased*ty;
     const scale=THREE.MathUtils.lerp(f.size/20,.42,eased);
     f.node.style.visibility='visible';
     f.node.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+scale+')';
