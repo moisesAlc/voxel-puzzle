@@ -12,6 +12,7 @@ const geometry=new RoundedBoxGeometry(.96,.96,.96,2,.075);
 const group=new THREE.Group();scene.add(group);const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],key=(x,y,z)=>`${x},${y},${z}`;
 let vox,slots,queue,removed,ended,flights=[],last=0;
 function reset(){
+  stopHaptics();lastHaptic=-Infinity;
   for(const e of $('slots').children)if(e.getAnimations)e.getAnimations().forEach(a=>a.cancel());
   group.clear();for(const f of flights)f.node.remove();flights=[];vox=new Map();slots=Array(5).fill(null);queue=[];removed=0;ended=false;
   const min=[0,1,2].map(i=>Math.min(...model.voxels.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...model.voxels.map(v=>v[i])));
@@ -85,6 +86,32 @@ function playPop(delay = 0) {
 
 // GF-01: screen-space flight continues outside the WebGL canvas to the actual collector.
 const FLIGHT_MS=360;
+// GF-04: optional haptic feedback, throttled for simultaneous arrivals.
+const hapticSupported=typeof navigator.vibrate==='function';
+let hapticEnabled=true,lastHaptic=-Infinity;
+try{hapticEnabled=localStorage.getItem('voxel-haptics')!=='off'}catch{}
+const hapticButton=document.createElement('button');
+hapticButton.type='button';hapticButton.id='haptic-toggle';
+function syncHaptics(){
+  hapticButton.textContent=hapticEnabled?'Vibração: ON':'Vibração: OFF';
+  hapticButton.setAttribute('aria-pressed',String(hapticEnabled));
+}
+function vibrateGame(completed=false){
+  if(!hapticSupported||!hapticEnabled||document.hidden)return;
+  const now=performance.now();
+  if(!completed&&now-lastHaptic<100)return;
+  try{if(navigator.vibrate(completed?[24,35,24]:10))lastHaptic=now;}catch{}
+}
+function stopHaptics(){if(hapticSupported)try{navigator.vibrate(0)}catch{}}
+if(hapticSupported){
+  $('music-toggle').after(hapticButton);syncHaptics();
+  hapticButton.addEventListener('click',()=>{
+    hapticEnabled=!hapticEnabled;
+    try{localStorage.setItem('voxel-haptics',hapticEnabled?'on':'off')}catch{}
+    syncHaptics();if(!hapticEnabled)stopHaptics();else vibrateGame();
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHaptics()});
+}
 // GF-03: elastic deformation, approximately preserving projected area.
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 function flightStretch(t){
@@ -121,7 +148,7 @@ function finishGame(){
   if(!vox.size&&!flights.length&&!ended){ended=true;say('Você venceu!');$('next-level').hidden=false;ui();}
 }
 function animateFlights(now){
-  let changed=false;const impacted=new Set();
+  let changed=false,completedCollector=false;const impacted=new Set();
   for(const f of flights){
     const target=$('slots').children[f.slot];
     if(now<f.start)continue;
@@ -148,12 +175,12 @@ function animateFlights(now){
     f.node.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+scale+') rotate('+angle+'rad) scale('+stretch+','+(1/stretch)+') rotate('+(-angle)+'rad)';
     if(t===1){
       f.node.remove();f.done=true;const s=slots[f.slot];
-      if(s){s.pending--;removed++;if(!s.n&&!s.pending)slots[f.slot]=null;}
+      if(s){s.pending--;removed++;if(!s.n&&!s.pending){slots[f.slot]=null;completedCollector=true;}}
       playPop();impacted.add(f.slot);changed=true;
     }
   }
   flights=flights.filter(f=>!f.done);
-  if(changed){ui();for(const slot of impacted)pulseCollector(slot);}
+  if(changed){ui();for(const slot of impacted)pulseCollector(slot);vibrateGame(completedCollector);}
   finishGame();
 }
 function tick(){
