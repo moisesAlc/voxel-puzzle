@@ -39,7 +39,8 @@ function reset(){
   say(model.name+' — escolha um coletor.');ui();
 }
 async function loadLevel(index){
-  const response=await fetch(new URL('./models/'+levels[index]+'.json',import.meta.url));
+  if(!Number.isInteger(index)||!levels[index])throw Error('Fase inválida');
+  const response=await fetch(new URL('./models/'+levels[index]+'.json',import.meta.url),{cache:'no-cache'});
   if(!response.ok)throw Error('Modelo indisponível: '+response.status);
   model=await response.json();level=index;$('level-select').value=String(index);colors=model.colors;names=model.names;
   if(materials)materials.forEach(m=>m.dispose());
