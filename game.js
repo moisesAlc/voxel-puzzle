@@ -124,13 +124,18 @@ document.body.append(particleCanvas);
 const particleCtx=particleCanvas.getContext('2d');
 let particleWidth=0,particleHeight=0,particleDpr=1,particleDirty=false;
 function resizeParticles(){
-  particleWidth=particleCanvas.clientWidth;particleHeight=particleCanvas.clientHeight;
+  const rect=particleCanvas.getBoundingClientRect();
+  particleWidth=rect.width;particleHeight=rect.height;
   particleDpr=Math.min(window.devicePixelRatio||1,2);
-  particleCanvas.width=Math.round(particleWidth*particleDpr);
-  particleCanvas.height=Math.round(particleHeight*particleDpr);
-  if(particleCtx)particleCtx.setTransform(particleDpr,0,0,particleDpr,0,0);
+  const w=Math.max(1,Math.round(particleWidth*particleDpr)),h=Math.max(1,Math.round(particleHeight*particleDpr));
+  if(particleCanvas.width!==w)particleCanvas.width=w;
+  if(particleCanvas.height!==h)particleCanvas.height=h;
+  // Use the actual backing-store/CSS ratio; mobile viewport changes can alter it.
+  if(particleCtx)particleCtx.setTransform(w/Math.max(1,particleWidth),0,0,h/Math.max(1,particleHeight),0,0);
 }
 resizeParticles();window.addEventListener('resize',resizeParticles,{passive:true});
+if(window.visualViewport)window.visualViewport.addEventListener('resize',resizeParticles,{passive:true});
+new ResizeObserver(resizeParticles).observe(particleCanvas);
 function clearParticles(){
   particles.length=0;
   if(particleCtx)particleCtx.clearRect(0,0,particleWidth,particleHeight);
@@ -151,12 +156,15 @@ function animateParticles(now){
   if(reducedMotion.matches||document.hidden){if(particleDirty||particles.length)clearParticles();return;}
   if(!particles.length&&!particleDirty)return;
   particleCtx.clearRect(0,0,particleWidth,particleHeight);
+  const canvasRect=particleCanvas.getBoundingClientRect();
   for(let i=particles.length-1;i>=0;i--){
     const p=particles[i],age=Math.max(0,now-p.born),t=age/p.life;
     if(t>=1){particles.splice(i,1);continue;}
     const sec=age/1000,size=p.size*(1-.6*t);
     particleCtx.save();particleCtx.globalAlpha=(1-t)*(1-t);
-    particleCtx.translate(p.x+p.vx*sec,p.y+p.vy*sec+95*sec*sec);
+    // Origins are viewport coordinates (same as getBoundingClientRect for collectors).
+    // Convert to overlay-local CSS pixels before drawing on the scaled bitmap.
+    particleCtx.translate(p.x-canvasRect.left+p.vx*sec,p.y-canvasRect.top+p.vy*sec+95*sec*sec);
     particleCtx.rotate(p.rotation+p.spin*sec);particleCtx.fillStyle=p.color;
     particleCtx.fillRect(-size/2,-size/2,size,size);particleCtx.restore();
   }
