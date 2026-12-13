@@ -50,6 +50,8 @@ function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,
 function ui(){ $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null);b.onclick=()=>{slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui()};return b}));}
 // Randomized voxel collection SFX, independent of background music.
 const POP_VOLUME = 0.18;
+// GF-08: subtle random pitch variation, independent of background music.
+const POP_PITCH_CENTS = 100;
 let popContext, popGain, popBuffers = [], popLoading;
 function unlockPops() {
   try {
@@ -80,6 +82,8 @@ function playPop(delay = 0) {
   if (!popBuffers.length || popContext?.state !== 'running') return;
   const source = popContext.createBufferSource();
   source.buffer = popBuffers[Math.floor(Math.random()*popBuffers.length)];
+  const cents = (Math.random()*2-1)*POP_PITCH_CENTS;
+  source.playbackRate.value = Math.pow(2,cents/1200);
   source.connect(popGain);
   source.onended = () => source.disconnect();
   source.start(popContext.currentTime + delay);
