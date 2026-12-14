@@ -31,9 +31,10 @@ function createSeamlessVoxelGeometry(){
       const normal=p.map(x=>x-THREE.MathUtils.clamp(x,-inner,inner));
       const len=Math.hypot(...normal);
       normals.push(...normal.map(x=>x/len));
-      // Fixed object-space shading: identical lateral faces, subtle top/bottom
-      // distinction and a narrow edge gradient. Values are linear RGB gains.
-      const base=1+n[1]*.03;
+      // VQ-11 option 2: fixed face shading, no dynamic lights or AO.
+      // Linear RGB gains: top brighter, Z sides neutral, X sides and bottom darker.
+      // Opposite lateral faces share a gain, so no side becomes excessively dark.
+      const base=n[1]>0?1.18:n[1]<0?.76:n[0]!==0?.76:1;
       const edge=THREE.MathUtils.clamp((Math.max(Math.abs(a),Math.abs(b))-inner)/bevel,0,1);
       // VQ-10: visible seams without gaps; sRGB-equivalent edge contrast.
       // A 20% linear gain reduction is approximately 9% in display RGB.
