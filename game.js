@@ -213,7 +213,7 @@ async function loadLevel(index){
   if(level===0&&!ended)startTutorial();
 }
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
-function ui(){ saveProgress(); $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null)||(level===0&&tutorialStep===0);b.onclick=()=>{slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui();tutorialOnCollector()};return b}));if(level===0&&tutorialStep===1)showTutorialStep();}
+function ui(){ saveProgress(); $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null)||!trainingAllowsCollector(q);b.onclick=()=>{if(b.disabled||!trainingAllowsCollector(queue[i]))return;slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui();tutorialOnCollector()};return b}));if(level===0&&(tutorialStep===1||tutorialStep===3))showTutorialStep();}
 // Randomized voxel collection SFX, independent of background music.
 const POP_VOLUME = 0.18;
 // GF-08: subtle random pitch variation, independent of background music.
@@ -448,7 +448,7 @@ function animateFlights(now){
     }
   }
   flights=flights.filter(f=>!f.done);
-  if(changed){ui();tutorialOnArrival();for(const slot of impacted)pulseCollector(slot);vibrateGame(completedCollector);}
+  if(changed){ui();tutorialOnArrival(completedCollector);for(const slot of impacted)pulseCollector(slot);vibrateGame(completedCollector);}
   finishGame();
 }
 function tick(){
@@ -554,12 +554,12 @@ gallery.addEventListener('cancel',e=>{if(galleryBusy)e.preventDefault();});
 gallery.addEventListener('close',()=>{galleryOpen.focus();});
 // UX-04: isolated training level. Normal level checkpoints remain untouched.
 const tutorial=$('tutorial-panel');
-let tutorialStep=-1,tutorialBaseline=0;
+let tutorialStep=-1,tutorialBaseline=0,tutorialCleared=false;
 const tutorialSteps=[
   {target:'scene',title:'Gire o modelo',body:'Arraste o cubo ou toque em Girar para observar as três cores.'},
   {target:'queue',title:'Escolha um coletor',body:'Toque em um coletor de uma cor exposta no cubo.'},
   {target:'slots',title:'Observe a coleta automática',body:'Os cubos expostos da mesma cor são recolhidos automaticamente pelo coletor selecionado.'},
-  {target:'slots',title:'Gerencie os espaços',body:'Você tem cinco espaços. Um coletor libera o espaço quando termina. Evite ocupar todos com cores escondidas.'},
+  {target:'slots',title:'Gerencie os espaços',body:'Você tem cinco espaços. Observe o primeiro coletor terminar e liberar seu espaço. Depois, selecione outro coletor de uma cor exposta.'},
   {target:'queue',title:'Conclua o treinamento',body:'Colete os cubos restantes. Use Dica se precisar. Ao terminar, você poderá continuar na próxima fase disponível.'}
 ];
 function clearTutorialHighlight(){document.querySelectorAll('.tutorial-highlight').forEach(el=>el.classList.remove('tutorial-highlight'));}
@@ -571,42 +571,58 @@ function showTutorialStep(){
   $('tutorial-count').textContent='Treinamento · '+(tutorialStep+1)+' de '+tutorialSteps.length;
   $('tutorial-title').textContent=step.title;
   $('tutorial-text').textContent=step.body;
-  $('tutorial-next').textContent='Avançar';
+  $('tutorial-next').textContent='Realize a ação';
+  $('tutorial-next').disabled=true;
   $('tutorial-next').hidden=tutorialStep===tutorialSteps.length-1;
-  $('tutorial-back').disabled=tutorialStep===0;
+  $('tutorial-back').hidden=true;
   $(step.target).classList.add('tutorial-highlight');
   if(tutorialStep===0)$('rotate').classList.add('tutorial-highlight');
-  if(tutorialStep===1){
+  if(tutorialStep===1||tutorialStep===3){
     const candidate=[...$('queue').children].find((b,i)=>!b.disabled&&[...vox.values()].some(v=>v.c===queue[i]?.c&&exposed(v)));
-    if(candidate)candidate.classList.add('tutorial-highlight');
+    if(candidate){candidate.classList.add('tutorial-highlight');$('queue').classList.add('tutorial-highlight');}
   }
 }
 function closeTraining(){
-  tutorialStep=-1;tutorial.hidden=true;clearTutorialHighlight();
+  tutorialStep=-1;tutorialCleared=false;tutorial.hidden=true;clearTutorialHighlight();
 }
 function startTutorial(){
   if(level!==0||!model||ended)return;
+  // Resuming a saved training must not require an already consumed collector.
   tutorialStep=removed>0?4:slots.some(Boolean)?2:0;
-  tutorialBaseline=removed;
+  tutorialCleared=false;tutorialBaseline=removed;
   ui();showTutorialStep();
 }
-function advanceTutorial(){
-  if(level!==0||tutorialStep<0||tutorialStep===tutorialSteps.length-1)return;
+function advanceTutorial(expected){
+  if(level!==0||tutorialStep!==expected||tutorialStep<0||tutorialStep===tutorialSteps.length-1)return;
   tutorialStep++;
   if(tutorialStep===2)tutorialBaseline=removed;
   ui();showTutorialStep();
 }
-function tutorialOnRotation(){if(level===0&&tutorialStep===0)advanceTutorial();}
-function tutorialOnCollector(){if(level===0&&tutorialStep===1)advanceTutorial();}
-function tutorialOnArrival(){if(level===0&&tutorialStep===2&&removed>tutorialBaseline)advanceTutorial();}
+function tutorialOnRotation(){advanceTutorial(0);}
+function tutorialOnCollector(){
+  if(level!==0)return;
+  if(tutorialStep===1)advanceTutorial(1);
+  else if(tutorialStep===3&&tutorialCleared)advanceTutorial(3);
+}
+function tutorialOnArrival(completed){
+  if(level!==0)return;
+  if(completed)tutorialCleared=true;
+  if(tutorialStep===2&&removed>tutorialBaseline)advanceTutorial(2);
+  if(tutorialStep===3&&tutorialCleared){ui();showTutorialStep();}
+}
+function trainingAllowsCollector(q){
+  if(level!==0||tutorialStep<0||tutorialStep===4)return true;
+  if(tutorialStep!==1&&!(tutorialStep===3&&tutorialCleared))return false;
+  return [...vox.values()].some(v=>v.c===q.c&&exposed(v));
+}
 $('tutorial-open').onclick=async()=>{
   try{if(level!==0)await loadLevel(0);if(level===0){closeTraining();reset();startTutorial();}}catch(e){say(e.message);}
 };
 $('tutorial-skip').onclick=goNext;
-$('tutorial-next').onclick=advanceTutorial;
-$('tutorial-back').onclick=()=>{if(level===0&&tutorialStep>0){tutorialStep--;if(tutorialStep===2)tutorialBaseline=removed;ui();showTutorialStep();}};
+$('tutorial-next').onclick=null;
+$('tutorial-back').onclick=null;
 let tutorialCameraStart=null;
 controls.addEventListener('start',()=>{tutorialCameraStart=level===0&&tutorialStep===0?camera.position.clone():null;});
-controls.addEventListener('end',()=>{if(tutorialCameraStart&&tutorialCameraStart.distanceTo(camera.position)>.05)tutorialOnRotation();tutorialCameraStart=null;});
+controls.addEventListener('end',()=>{if(tutorialCameraStart&&tutorialCameraStart.clone().normalize().distanceTo(camera.position.clone().normalize())>.01)tutorialOnRotation();tutorialCameraStart=null;});
 new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
 $('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=goNext;$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
