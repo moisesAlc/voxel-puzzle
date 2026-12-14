@@ -57,6 +57,65 @@ function createSeamlessVoxelGeometry(){
 const geometry=createSeamlessVoxelGeometry();
 const group=new THREE.Group();scene.add(group);const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],key=(x,y,z)=>`${x},${y},${z}`;
 let vox,slots,queue,removed,ended,flights=[],last=0;
+// UX-01: versioned local save, with a separate checkpoint per model.
+const SAVE_KEY='voxel-puzzle-progress-v1';
+let progress=readProgress(), restoring=false, loadRequest=0;
+function readProgress(){
+  try{
+    const data=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');
+    if(data?.version===1&&data.games&&typeof data.games==='object'&&!Array.isArray(data.games))
+      return {version:1,active:levels.includes(data.active)?data.active:levels[0],games:data.games};
+  }catch{}
+  return {version:1,active:levels[0],games:{}};
+}
+function modelSignature(m){
+  const str=JSON.stringify([m.id,m.capacity,m.colors,m.voxels]);
+  let hash=2166136261;
+  for(let i=0;i<str.length;i++)hash=Math.imul(hash^str.charCodeAt(i),16777619);
+  return (hash>>>0).toString(16);
+}
+function saveProgress(){
+  if(restoring||!model||!vox||!slots||!queue)return;
+  // Flights already removed from the model are credited on restore, never replayed.
+  const snapshot={signature:modelSignature(model),remaining:[...vox.keys()],
+    slots:slots.map(s=>s&&s.n>0?{c:s.c,n:s.n}:null),
+    queue:queue.map(q=>({c:q.c,n:q.n})),
+    ended:ended?'lost':!vox.size?'won':'playing'};
+  if(!vox.size)snapshot.ended='won';
+  progress.active=levels[level];progress.games[progress.active]=snapshot;
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify(progress))}catch{}
+}
+function validSnapshot(s){
+  if(!s||s.signature!==modelSignature(model)||!Array.isArray(s.remaining)||
+    !Array.isArray(s.slots)||s.slots.length!==5||!Array.isArray(s.queue)||
+    !['playing','won','lost'].includes(s.ended))return false;
+  const remaining=new Set(s.remaining);
+  if(remaining.size!==s.remaining.length||s.remaining.some(k=>!vox.has(k)))return false;
+  const counts=colors.map(()=>0),assigned=colors.map(()=>0);
+  for(const k of remaining)counts[vox.get(k).c]++;
+  const valid=q=>q&&Number.isInteger(q.c)&&q.c>=0&&q.c<colors.length&&Number.isInteger(q.n)&&q.n>0&&q.n<=model.capacity;
+  for(const q of s.queue){if(!valid(q))return false;assigned[q.c]+=q.n;}
+  for(const q of s.slots){if(q===null)continue;if(!valid(q))return false;assigned[q.c]+=q.n;}
+  if(counts.some((n,i)=>n!==assigned[i]))return false;
+  if((s.ended==='won')!==(remaining.size===0))return false;
+  if(s.ended==='lost'&&s.slots.includes(null))return false;
+  return true;
+}
+function restoreProgress(snapshot){
+  if(!validSnapshot(snapshot))return false;
+  const keep=new Set(snapshot.remaining);
+  for(const [k,v] of vox)if(!keep.has(k)){group.remove(v.mesh);vox.delete(k);}
+  slots=snapshot.slots.map(s=>s?{...s,pending:0}:null);
+  queue=snapshot.queue.map(q=>({...q}));
+  removed=model.voxels.length-vox.size;
+  ended=snapshot.ended!=='playing';
+  if(snapshot.ended==='won'){say('Você venceu!');$('next-level').hidden=false;showVictory(false);}
+  else if(snapshot.ended==='lost')say('Sem espaços livres. Reinicie e tente outra sequência.');
+  else say(model.name+' — partida recuperada.');
+  ui();return true;
+}
+window.addEventListener('pagehide',saveProgress);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveProgress()});
 function reset(){
   hideVictory();
   stopHaptics();lastHaptic=-Infinity;clearParticles();
@@ -86,15 +145,23 @@ function reset(){
 }
 async function loadLevel(index){
   if(!Number.isInteger(index)||!levels[index])throw Error('Fase inválida');
+  const request=++loadRequest;
+  saveProgress();
   const response=await fetch(new URL('./models/'+levels[index]+'.json',import.meta.url),{cache:'no-cache'});
   if(!response.ok)throw Error('Modelo indisponível: '+response.status);
-  model=await response.json();level=index;$('level-select').value=String(index);colors=model.colors;names=model.names;
+  const loaded=await response.json();
+  if(request!==loadRequest)return;
+  saveProgress();
+  model=loaded;level=index;$('level-select').value=String(index);colors=model.colors;names=model.names;
   if(materials)materials.forEach(m=>m.dispose());
   materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
-  reset();
+  const snapshot=progress.games[levels[index]];
+  restoring=true;
+  try{reset();restoreProgress(snapshot);}finally{restoring=false;}
+  saveProgress();
 }
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
-function ui(){ $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null);b.onclick=()=>{slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui()};return b}));}
+function ui(){ saveProgress(); $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null);b.onclick=()=>{slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui()};return b}));}
 // Randomized voxel collection SFX, independent of background music.
 const POP_VOLUME = 0.18;
 // GF-08: subtle random pitch variation, independent of background music.
@@ -271,11 +338,11 @@ function hideVictory(){
   if(victoryCard.getAnimations)victoryCard.getAnimations().forEach(a=>a.cancel());
   victoryNext.disabled=false;
 }
-function showVictory(){
+function showVictory(celebrate=true){
   victoryStats.textContent=model.name+' · '+removed+' cubos coletados';
   victoryNext.textContent=level===levels.length-1?'Voltar à fase 01':'Próxima fase →';
   victoryPanel.hidden=false;victoryPanel.style.display='flex';
-  if(reducedMotion.matches)return;
+  if(!celebrate||reducedMotion.matches)return;
   if(victoryCard.animate)victoryCard.animate([{opacity:0,transform:'translateY(14px) scale(.85)'},{opacity:1,transform:'translateY(0) scale(1.04)',offset:.72},{opacity:1,transform:'scale(1)'}],{duration:420,easing:'ease-out'});
   if(!particleCtx||document.hidden)return;
   const rect=host.getBoundingClientRect(),now=performance.now();
@@ -342,4 +409,4 @@ function tick(){
   if(!ended&&vox.size&&!moved&&!flights.length&&!slots.includes(null)){ended=true;say('Sem espaços livres. Reinicie e tente outra sequência.');ui();}
 }
 new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
-$('restart').onclick=()=>{if(model)reset()};$('next-level').onclick=()=>loadLevel((level+1)%levels.length).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(0).catch(e=>{say(e.message);throw e});renderer.setAnimationLoop(t=>{if(t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+$('restart').onclick=()=>{if(model)reset()};$('next-level').onclick=()=>loadLevel((level+1)%levels.length).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(levels.indexOf(progress.active)).catch(async e=>{say(e.message);if(progress.active===levels[0])throw e;await loadLevel(0)});renderer.setAnimationLoop(t=>{if(t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
