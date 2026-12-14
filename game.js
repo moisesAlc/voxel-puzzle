@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {generateStacks,validateStacks,visibleStacks} from './src/four-stacks.mjs';
 import {generateVariableQueue,validateQueue,PROFILES} from './src/variable-collectors.mjs';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 const $=id=>document.getElementById(id), host=$('scene');
@@ -66,13 +67,17 @@ const LAB_KEY='voxel-puzzle-lab-v1';
 const labNames={easy:'Fácil',normal:'Normal',hard:'Difícil',expert:'Especialista'};
 let labMode=false,labConfig=null,labQueue=null,labBusy=false;
 let labStore=readLabStore();
+let stacks=null,initialStacks=null;
+const fourMode=()=>labMode&&labConfig?.mechanic==='four-stacks';
+const copyStacks=value=>value.map(s=>s.map(q=>({...q})));
+const availableCollectors=()=>fourMode()?stacks.map(s=>s[0]).filter(Boolean):queue.slice(0,4);
 function readLabStore(){
   try{const d=JSON.parse(localStorage.getItem(LAB_KEY)||'null');if(d?.version===1&&d.games&&typeof d.games==='object'&&!Array.isArray(d.games))return d;}catch{}
   return {version:1,active:null,games:{}};
 }
 function persistLab(){try{localStorage.setItem(LAB_KEY,JSON.stringify(labStore));}catch{}}
-function labId(config){return config.profile+':'+config.seed;}
-function validLabConfig(config){return config&&Object.hasOwn(PROFILES,config.profile)&&Number.isSafeInteger(config.seed)&&config.seed>=0&&config.seed<=0xffffffff;}
+function labId(config){return (config.mechanic==='four-stacks'?'four-stacks:':'')+config.profile+':'+config.seed;}
+function validLabConfig(config){return config&&[undefined,'linear','four-stacks'].includes(config.mechanic)&&Object.hasOwn(PROFILES,config.profile)&&Number.isSafeInteger(config.seed)&&config.seed>=0&&config.seed<=0xffffffff;}
 function syncLabMode(){
   $('lab-return').hidden=!labMode;
   $('lab-banner').hidden=!labMode;
@@ -151,6 +156,7 @@ function saveProgress(){
     queue:queue.map(q=>({c:q.c,n:q.n})),
     ended:ended?'lost':!vox.size?'won':'playing'};
   if(!vox.size)snapshot.ended='won';
+  if(fourMode()){snapshot.mechanic='four-stacks';snapshot.stacks=copyStacks(stacks);}
   if(labMode){const id=labId(labConfig);labStore.active={...labConfig};labStore.games[id]=snapshot;persistLab();return;}
   progress.active=levels[level];progress.games[progress.active]=snapshot;
   persistProgress();
@@ -159,12 +165,17 @@ function validSnapshot(s){
   if(!s||s.signature!==modelSignature(model)||!Array.isArray(s.remaining)||
     !Array.isArray(s.slots)||s.slots.length!==5||!Array.isArray(s.queue)||
     !['playing','won','lost'].includes(s.ended))return false;
+  if(fourMode()){
+    if(s.mechanic!=='four-stacks'||s.queue.length||!Array.isArray(s.stacks)||s.stacks.length!==4||!s.stacks.every(Array.isArray))return false;
+    // Each saved column must be an exact suffix of its original column.
+    if(!s.stacks.every((column,i)=>column.length<=initialStacks[i].length&&column.every((q,j)=>{const original=initialStacks[i][initialStacks[i].length-column.length+j];return q&&q.c===original.c&&q.n===original.n;})))return false;
+  }else if(s.mechanic==='four-stacks')return false;
   const remaining=new Set(s.remaining);
   if(remaining.size!==s.remaining.length||s.remaining.some(k=>!vox.has(k)))return false;
   const counts=colors.map(()=>0),assigned=colors.map(()=>0);
   for(const k of remaining)counts[vox.get(k).c]++;
   const valid=q=>q&&Number.isInteger(q.c)&&q.c>=0&&q.c<colors.length&&Number.isInteger(q.n)&&q.n>0&&q.n<=(labMode?20:model.capacity);
-  for(const q of s.queue){if(!valid(q))return false;assigned[q.c]+=q.n;}
+  for(const q of (fourMode()?s.stacks.flat():s.queue)){if(!valid(q))return false;assigned[q.c]+=q.n;}
   for(const q of s.slots){if(q===null)continue;if(!valid(q))return false;assigned[q.c]+=q.n;}
   if(counts.some((n,i)=>n!==assigned[i]))return false;
   if((s.ended==='won')!==(remaining.size===0))return false;
@@ -177,6 +188,7 @@ function restoreProgress(snapshot){
   for(const [k,v] of vox)if(!keep.has(k)){group.remove(v.mesh);vox.delete(k);}
   slots=snapshot.slots.map(s=>s?{...s,pending:0}:null);
   queue=snapshot.queue.map(q=>({...q}));
+  if(fourMode())stacks=copyStacks(snapshot.stacks);
   removed=model.voxels.length-vox.size;
   ended=snapshot.ended!=='playing';
   if(snapshot.ended==='won'){recordVictory();say('Você venceu!');$('next-level').hidden=false;showVictory(false);}
@@ -195,7 +207,8 @@ function reset(){
   const center=min.map((v,i)=>(v+max[i])/2);
   for(const [x,y,z,c] of model.voxels){const mesh=new THREE.Mesh(geometry,materials[c]);mesh.position.set(x-center[0],y-center[1],z-center[2]);group.add(mesh);vox.set(key(x,y,z),{x,y,z,c,mesh});}
   // Experimental queues are prevalidated; the classic generator is unchanged.
-  if(labMode){queue=labQueue.map(q=>({...q}));}else{
+  stacks=null;
+  if(fourMode()){stacks=copyStacks(initialStacks);}else if(labMode){queue=labQueue.map(q=>({...q}));}else{
   // Generate a solvable queue by peeling exposed cells in batches of one color.
   const remaining=new Map(vox);
   while(remaining.size){
@@ -207,7 +220,7 @@ function reset(){
     queue.push({c,n});
   }}
   $('progress').max=model.voxels.length;
-  $('level-label').textContent=labMode?'LAB · '+labNames[labConfig.profile]:'FASE '+String(level).padStart(2,'0');
+  $('level-label').textContent=labMode?'LAB · '+(fourMode()?'Pilhas · ':'')+labNames[labConfig.profile]:'FASE '+String(level).padStart(2,'0');
   syncLabMode();
   $('next-level').hidden=true;
   const radius=Math.hypot(...max.map((v,i)=>(v-min[i]+1)/2));
@@ -228,7 +241,7 @@ async function loadLevel(index){
   if(!isUnlocked(index))throw Error('Fase bloqueada.');
   saveProgress();
   closeTraining();
-  labMode=false;labConfig=null;labQueue=null;
+  labMode=false;labConfig=null;labQueue=null;initialStacks=null;
   model=loaded;level=index;$('level-select').value=String(index);colors=model.colors;names=model.names;
   if(materials)materials.forEach(m=>m.dispose());
   materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
@@ -239,7 +252,31 @@ async function loadLevel(index){
   if(level===0&&!ended)startTutorial();
 }
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
-function ui(){ saveProgress(); $('score').textContent=removed+' / '+model.voxels.length+' cubos';$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null)||!trainingAllowsCollector(q);b.onclick=()=>{if(b.disabled||!trainingAllowsCollector(queue[i]))return;slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui();tutorialOnCollector()};return b}));if(level===0&&(tutorialStep===1||tutorialStep===3))showTutorialStep();}
+function ui(){ saveProgress(); $('score').textContent=removed+' / '+model.voxels.length+' cubos';$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});renderCollectors();if(level===0&&(tutorialStep===1||tutorialStep===3))showTutorialStep();}
+// Only column tops are actionable; previews never accept input.
+function renderCollectors(){
+  const host=$('queue');host.classList.toggle('four-stacks',fourMode());
+  if(fourMode()){
+    const previews=visibleStacks(stacks);
+    host.replaceChildren(...previews.map((column,i)=>{
+      const el=document.createElement('div');el.className='collector-stack';el.setAttribute('aria-label','Pilha '+(i+1));
+      for(let j=0;j<3;j++){
+        const q=column[j],b=document.createElement(j===0&&q?'button':'div');
+        b.className=j===0?'stack-top':'stack-preview';
+        if(q){b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n+', pilha '+(i+1)+(j?' futura':' disponível'));}
+        else{b.classList.add('stack-empty');b.setAttribute('aria-hidden','true');}
+        if(j===0&&q){
+          b.type='button';b.disabled=ended||!slots.includes(null);
+          b.onclick=()=>{if(ended||!slots.includes(null)||stacks[i][0]!==undefined&&(stacks[i][0].c!==q.c||stacks[i][0].n!==q.n)||!stacks[i].length)return;
+            slots[slots.indexOf(null)]={...stacks[i].shift(),pending:0};ui();};
+        }
+        el.append(b);
+      }
+      return el;
+    }));return;
+  }
+  host.replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null)||!trainingAllowsCollector(q);b.onclick=()=>{if(b.disabled||!trainingAllowsCollector(queue[i]))return;slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui();tutorialOnCollector()};return b}));
+}
 // Randomized voxel collection SFX, independent of background music.
 // UX-05: independent, versioned preferences; migrate legacy toggles.
 const SETTINGS_KEY='voxel-puzzle-settings-v1';
@@ -722,7 +759,7 @@ $('reset-confirm').onclick=async()=>{
     restoring=true;
     try{
       progress={version:1,active:levels[0],games:{},completed:[],freeMode:false};
-      closeTraining();labMode=false;labConfig=null;labQueue=null;model=loaded;level=0;$('level-select').value='0';colors=model.colors;names=model.names;
+      closeTraining();labMode=false;labConfig=null;labQueue=null;initialStacks=null;model=loaded;level=0;$('level-select').value='0';colors=model.colors;names=model.names;
       if(materials)materials.forEach(m=>m.dispose());
       materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
       reset();
@@ -736,7 +773,7 @@ $('reset-confirm').onclick=async()=>{
 const labDialog=$('lab-dialog');
 function selectedLab(){
   const raw=$('lab-seed').value.trim();
-  const config={profile:$('lab-profile').value,seed:raw===''?NaN:Number(raw)};
+  const config={mechanic:$('lab-mechanic').value,profile:$('lab-profile').value,seed:raw===''?NaN:Number(raw)};
   if(!validLabConfig(config))throw Error('Informe uma seed inteira de 0 a 4294967295.');
   return config;
 }
@@ -747,7 +784,7 @@ function syncLabDialog(){
   $('lab-continue').disabled=labBusy||!s;
   $('lab-start').disabled=labBusy||!config;
   $('lab-random').disabled=labBusy;
-  $('lab-profile').disabled=labBusy;$('lab-seed').disabled=labBusy;
+  $('lab-mechanic').disabled=labBusy;$('lab-profile').disabled=labBusy;$('lab-seed').disabled=labBusy;
   $('lab-close').disabled=labBusy;
   $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*(951-s.remaining.length)/951)+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
 }
@@ -755,7 +792,7 @@ function openLab(){
   if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
   saveProgress();
   const config=labMode?labConfig:validLabConfig(labStore.active)?labStore.active:{profile:'normal',seed:1};
-  $('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
+  $('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
 async function loadLab(config,resume=true){
@@ -765,15 +802,16 @@ async function loadLab(config,resume=true){
   const response=await fetch(new URL('./models/heart.json',import.meta.url),{cache:'no-cache'});
   if(!response.ok)throw Error('Modelo experimental indisponível.');
   const loaded=await response.json();
-  const generated=generateVariableQueue(loaded,config);
-  const validation=validateQueue(loaded,generated);
+  const useStacks=config.mechanic==='four-stacks';
+  const generated=useStacks?generateStacks(loaded,config):generateVariableQueue(loaded,config);
+  const validation=useStacks?validateStacks(loaded,generated.stacks,generated.solution):validateQueue(loaded,generated);
   if(!validation.ok)throw Error('Fila experimental sem solução: '+validation.reason);
   if(request!==loadRequest)throw Error('Carregamento interrompido.');
   saveProgress();
   closeTraining();
-  labMode=true;labConfig={...config};labQueue=generated;
+  labMode=true;labConfig={...config};labQueue=useStacks?null:generated;initialStacks=useStacks?copyStacks(generated.stacks):null;
   // level stays a valid campaign index, but all experimental writes are routed separately.
-  model={...loaded,name:'Coração — Experimental'};level=1;
+  model={...loaded,name:useStacks?'Coração — Quatro pilhas':'Coração — Experimental'};level=1;
   colors=model.colors;names=model.names;
   if(materials)materials.forEach(m=>m.dispose());
   materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
@@ -799,7 +837,7 @@ $('lab-open').onclick=openLab;
 $('lab-gallery-open').onclick=openLab;
 $('lab-close').onclick=()=>{if(!labBusy)labDialog.close();};
 labDialog.addEventListener('cancel',e=>{if(labBusy)e.preventDefault();});
-$('lab-profile').onchange=syncLabDialog;$('lab-seed').oninput=syncLabDialog;
+$('lab-mechanic').onchange=syncLabDialog;$('lab-profile').onchange=syncLabDialog;$('lab-seed').oninput=syncLabDialog;
 $('lab-random').onclick=()=>{const n=new Uint32Array(1);crypto.getRandomValues(n);$('lab-seed').value=String(n[0]);syncLabDialog();};
 $('lab-start').onclick=()=>launchLab(false);
 $('lab-continue').onclick=()=>launchLab(true);
@@ -819,4 +857,4 @@ new ResizeObserver(()=>{
   renderer.setSize(w,h,false);
   camera.aspect=w/h;camera.updateProjectionMatrix();
 }).observe(host);
-$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=()=>{navDialog.close();return goNext();};$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&!settingsDialog.open&&!resetDialog.open&&!labDialog.open&&!navDialog.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=()=>{navDialog.close();return goNext();};$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=availableCollectors().map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&!settingsDialog.open&&!resetDialog.open&&!labDialog.open&&!navDialog.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
