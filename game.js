@@ -215,18 +215,38 @@ async function loadLevel(index){
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
 function ui(){ saveProgress(); $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null)||!trainingAllowsCollector(q);b.onclick=()=>{if(b.disabled||!trainingAllowsCollector(queue[i]))return;slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui();tutorialOnCollector()};return b}));if(level===0&&(tutorialStep===1||tutorialStep===3))showTutorialStep();}
 // Randomized voxel collection SFX, independent of background music.
-const POP_VOLUME = 0.18;
+// UX-05: independent, versioned preferences; migrate legacy toggles.
+const SETTINGS_KEY='voxel-puzzle-settings-v1';
+function normalizeSettings(raw={},legacy={}){
+  const volume=(v,fallback)=>typeof v==='number'&&Number.isFinite(v)?Math.max(0,Math.min(1,v)):fallback;
+  return {musicEnabled:typeof raw.musicEnabled==='boolean'?raw.musicEnabled:legacy.music!=='off',
+    musicVolume:volume(raw.musicVolume,.3),sfxEnabled:raw.sfxEnabled!==false,
+    sfxVolume:volume(raw.sfxVolume,.18),hapticsEnabled:typeof raw.hapticsEnabled==='boolean'?raw.hapticsEnabled:legacy.haptics!=='off'};
+}
+function readSettings(){
+  let legacy={},raw={};
+  try{legacy={music:localStorage.getItem('voxel-music'),haptics:localStorage.getItem('voxel-haptics')};raw=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}')||{};}catch{}
+  return normalizeSettings(raw,legacy);
+}
+let settings=readSettings();
+function persistSettings(){try{
+  localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));
+  localStorage.setItem('voxel-music',settings.musicEnabled?'on':'off');
+  localStorage.setItem('voxel-haptics',settings.hapticsEnabled?'on':'off');
+}catch{}}
+
 // GF-08: subtle random pitch variation, independent of background music.
 const POP_PITCH_CENTS = 100;
 let popContext, popGain, popBuffers = [], popLoading;
 function unlockPops() {
+  if(!settings.sfxEnabled||settings.sfxVolume===0)return;
   try {
     if (!popContext) {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) return;
       popContext = new AudioContextClass();
       popGain = popContext.createGain();
-      popGain.gain.value = POP_VOLUME;
+      popGain.gain.value = settings.sfxEnabled?settings.sfxVolume:0;
       const limiter = popContext.createDynamicsCompressor();
       popGain.connect(limiter);
       limiter.connect(popContext.destination);
@@ -245,7 +265,7 @@ function unlockPops() {
 document.addEventListener('pointerdown', unlockPops, {passive:true});
 document.addEventListener('keydown', unlockPops);
 function playPop(delay = 0) {
-  if (!popBuffers.length || popContext?.state !== 'running') return;
+  if (!settings.sfxEnabled||settings.sfxVolume===0||!popBuffers.length || popContext?.state !== 'running') return;
   const source = popContext.createBufferSource();
   source.buffer = popBuffers[Math.floor(Math.random()*popBuffers.length)];
   const cents = (Math.random()*2-1)*POP_PITCH_CENTS;
@@ -259,30 +279,15 @@ function playPop(delay = 0) {
 const FLIGHT_MS=360;
 // GF-04: optional haptic feedback, throttled for simultaneous arrivals.
 const hapticSupported=typeof navigator.vibrate==='function';
-let hapticEnabled=true,lastHaptic=-Infinity;
-try{hapticEnabled=localStorage.getItem('voxel-haptics')!=='off'}catch{}
-const hapticButton=document.createElement('button');
-hapticButton.type='button';hapticButton.id='haptic-toggle';
-function syncHaptics(){
-  hapticButton.textContent=hapticEnabled?'Vibração: ON':'Vibração: OFF';
-  hapticButton.setAttribute('aria-pressed',String(hapticEnabled));
-}
+let lastHaptic=-Infinity;
 function vibrateGame(completed=false){
-  if(!hapticSupported||!hapticEnabled||document.hidden)return;
+  if(!hapticSupported||!settings.hapticsEnabled||document.hidden)return;
   const now=performance.now();
   if(!completed&&now-lastHaptic<100)return;
   try{if(navigator.vibrate(completed?[24,35,24]:10))lastHaptic=now;}catch{}
 }
 function stopHaptics(){if(hapticSupported)try{navigator.vibrate(0)}catch{}}
-if(hapticSupported){
-  $('music-toggle').after(hapticButton);syncHaptics();
-  hapticButton.addEventListener('click',()=>{
-    hapticEnabled=!hapticEnabled;
-    try{localStorage.setItem('voxel-haptics',hapticEnabled?'on':'off')}catch{}
-    syncHaptics();if(!hapticEnabled)stopHaptics();else vibrateGame();
-  });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHaptics()});
-}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHaptics()});
 // GF-03: elastic deformation, approximately preserving projected area.
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 // GF-05: lightweight, bounded screen-space particles on collector impact.
@@ -533,21 +538,24 @@ async function openGallery(){
 function refreshGalleryCards(){
   [...galleryGrid.children].forEach((card,i)=>updateGalleryCard(card,i,galleryMetadata(levels[i])));
 }
-freeModeToggle.onchange=async()=>{
-  if(galleryBusy){freeModeToggle.checked=progress.freeMode;return;}
+async function setFreeMode(enabled){
+  if(galleryBusy){syncFreeMode();return;}
   const previous=progress.freeMode;
-  progress.freeMode=freeModeToggle.checked;
-  galleryBusy=true;freeModeToggle.disabled=true;refreshGalleryCards();
-  $('gallery-error').textContent='';
+  progress.freeMode=enabled;
+  syncFreeMode();
+  galleryBusy=true;freeModeToggle.disabled=true;$('settings-free').disabled=true;refreshGalleryCards();
+  $('gallery-error').textContent='';$('settings-error').textContent='';
   try{
     if(!isUnlocked(level))await loadLevel(resumeIndex());
     persistProgress();
     if(ended&&!vox.size)showVictory(false);
   }catch(e){
     progress.freeMode=previous;freeModeToggle.checked=previous;persistProgress();
-    $('gallery-error').textContent=e.message;
-  }finally{galleryBusy=false;freeModeToggle.disabled=false;refreshGalleryCards();}
-};
+    $('gallery-error').textContent=e.message;$('settings-error').textContent=e.message;
+  }finally{galleryBusy=false;freeModeToggle.disabled=false;$('settings-free').disabled=false;syncFreeMode();refreshGalleryCards();}
+}
+function syncFreeMode(){freeModeToggle.checked=progress.freeMode;$('settings-free').checked=progress.freeMode;}
+freeModeToggle.onchange=()=>setFreeMode(freeModeToggle.checked);
 galleryOpen.onclick=openGallery;
 $('gallery-close').onclick=()=>{if(!galleryBusy)gallery.close();};
 gallery.addEventListener('cancel',e=>{if(galleryBusy)e.preventDefault();});
@@ -624,5 +632,80 @@ $('tutorial-back').onclick=null;
 let tutorialCameraStart=null;
 controls.addEventListener('start',()=>{tutorialCameraStart=level===0&&tutorialStep===0?camera.position.clone():null;});
 controls.addEventListener('end',()=>{if(tutorialCameraStart&&tutorialCameraStart.clone().normalize().distanceTo(camera.position.clone().normalize())>.01)tutorialOnRotation();tutorialCameraStart=null;});
+// UX-05: modal settings; audio changes are applied immediately.
+const settingsDialog=$('settings-dialog'), resetDialog=$('reset-dialog');
+const music=$('background-music'),musicButton=$('music-toggle');
+let settingsBusy=false;
+function startMusic(){if(settings.musicEnabled&&settings.musicVolume>0&&music.paused)music.play().catch(()=>{});}
+function applySettings(gesture=false){
+  music.volume=settings.musicVolume;
+  if(!settings.musicEnabled||settings.musicVolume===0)music.pause();else if(gesture)startMusic();
+  musicButton.textContent=settings.musicEnabled?'🔊':'🔇';
+  musicButton.setAttribute('aria-pressed',String(settings.musicEnabled));
+  musicButton.setAttribute('aria-label',settings.musicEnabled?'Desativar música':'Ativar música');
+  if(popGain)popGain.gain.value=settings.sfxEnabled?settings.sfxVolume:0;
+  if(!settings.hapticsEnabled)stopHaptics();
+  $('settings-music').checked=settings.musicEnabled;
+  $('settings-sfx').checked=settings.sfxEnabled;
+  $('settings-haptics').checked=settings.hapticsEnabled;
+  $('settings-haptics').disabled=!hapticSupported;
+  $('settings-haptics-note').hidden=hapticSupported;
+  for(const [id,value] of [['music',settings.musicVolume],['sfx',settings.sfxVolume]]){
+    $('settings-'+id+'-volume').value=Math.round(value*100);
+    $('settings-'+id+'-value').textContent=Math.round(value*100)+'%';
+  }
+  syncFreeMode();
+}
+function changeSettings(patch){Object.assign(settings,patch);persistSettings();applySettings(true);}
+document.addEventListener('pointerdown',e=>{if(e.target!==musicButton)startMusic();},{passive:true});
+document.addEventListener('keydown',e=>{if(e.target!==musicButton)startMusic();});
+musicButton.onclick=()=>changeSettings({musicEnabled:!settings.musicEnabled});
+$('settings-music').onchange=e=>changeSettings({musicEnabled:e.target.checked});
+$('settings-sfx').onchange=e=>{changeSettings({sfxEnabled:e.target.checked});if(settings.sfxEnabled)unlockPops();};
+$('settings-haptics').onchange=e=>{changeSettings({hapticsEnabled:e.target.checked});if(settings.hapticsEnabled)vibrateGame();};
+$('settings-music-volume').oninput=e=>changeSettings({musicVolume:Number(e.target.value)/100});
+$('settings-sfx-volume').oninput=e=>{changeSettings({sfxVolume:Number(e.target.value)/100});unlockPops();};
+$('settings-free').onchange=e=>setFreeMode(e.target.checked);
+$('settings-open').onclick=()=>{if(settingsBusy||galleryBusy||navigatingNext)return;saveProgress();applySettings();$('settings-error').textContent='';settingsDialog.showModal();};
+$('settings-close').onclick=()=>{if(!settingsBusy&&!galleryBusy)settingsDialog.close();};
+settingsDialog.addEventListener('cancel',e=>{if(settingsBusy||galleryBusy||resetDialog.open)e.preventDefault();});
+settingsDialog.addEventListener('close',()=>{$('settings-open').focus();});
+$('settings-training').onclick=async()=>{
+  if(settingsBusy||galleryBusy)return;
+  settingsBusy=true;
+  try{await loadLevel(0);closeTraining();reset();startTutorial();settingsDialog.close();}
+  catch(e){$('settings-error').textContent=e.message;}
+  finally{settingsBusy=false;}
+};
+$('settings-reset').onclick=()=>{if(!settingsBusy&&!galleryBusy)resetDialog.showModal();};
+$('reset-cancel').onclick=()=>{if(!settingsBusy)resetDialog.close();};
+resetDialog.addEventListener('cancel',e=>{if(settingsBusy)e.preventDefault();});
+$('reset-confirm').onclick=async()=>{
+  if(settingsBusy||galleryBusy)return;
+  settingsBusy=true;$('reset-confirm').disabled=true;$('reset-cancel').disabled=true;
+  $('reset-error').textContent='';
+  // Fetch first: an unavailable training model must not destroy progress.
+  const request=++loadRequest;
+  try{
+    const response=await fetch(new URL('./models/training.json',import.meta.url),{cache:'no-cache'});
+    if(!response.ok)throw Error('Não foi possível carregar o treinamento.');
+    const loaded=await response.json();
+    if(request!==loadRequest)throw Error('Operação interrompida.');
+    if(loaded.id!=='training'||!Array.isArray(loaded.voxels)||!loaded.voxels.length||!Array.isArray(loaded.colors)||!Array.isArray(loaded.names))throw Error('Modelo inválido.');
+    // All checkpoints and achievements are discarded; audio preferences remain.
+    restoring=true;
+    try{
+      progress={version:1,active:levels[0],games:{},completed:[],freeMode:false};
+      closeTraining();model=loaded;level=0;$('level-select').value='0';colors=model.colors;names=model.names;
+      if(materials)materials.forEach(m=>m.dispose());
+      materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
+      reset();
+    }finally{restoring=false;}
+    saveProgress();startTutorial();syncFreeMode();refreshGalleryCards();
+    resetDialog.close();settingsDialog.close();
+  }catch(e){$('reset-error').textContent=e.message;}
+  finally{settingsBusy=false;$('reset-confirm').disabled=false;$('reset-cancel').disabled=false;}
+};
+applySettings();persistSettings();
 new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
-$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=goNext;$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=goNext;$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&!settingsDialog.open&&!resetDialog.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
