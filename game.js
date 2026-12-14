@@ -408,5 +408,90 @@ function tick(){
   finishGame();
   if(!ended&&vox.size&&!moved&&!flights.length&&!slots.includes(null)){ended=true;say('Sem espaços livres. Reinicie e tente outra sequência.');ui();}
 }
+// UX-02: render actual full models into cached thumbnails using one WebGL context.
+const gallery=$('level-gallery'),galleryGrid=$('gallery-grid'),galleryOpen=$('gallery-open');
+const galleryNames=[...$('level-select').options].map(o=>o.textContent);
+const galleryIcons=['❤️','🥐','🍎','🍓','🍉','🍄','🎂','🍔','🐤','🧸'];
+const previews=new Map();
+let galleryGeneration=0,galleryBusy=false;
+async function getPreview(id){
+  if(previews.has(id))return previews.get(id);
+  const response=await fetch(new URL('./models/'+id+'.json',import.meta.url),{cache:'no-cache'});
+  if(!response.ok)throw Error('Modelo indisponível');
+  const m=await response.json();
+  const previewScene=new THREE.Scene();
+  const mats=m.colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
+  const lo=[0,1,2].map(i=>Math.min(...m.voxels.map(v=>v[i]))),hi=[0,1,2].map(i=>Math.max(...m.voxels.map(v=>v[i])));
+  const center=lo.map((n,i)=>(n+hi[i])/2);
+  const matrix=new THREE.Matrix4();
+  for(let c=0;c<mats.length;c++){
+    const cells=m.voxels.filter(v=>v[3]===c);
+    if(!cells.length)continue;
+    const batch=new THREE.InstancedMesh(geometry,mats[c],cells.length);
+    cells.forEach((v,i)=>{matrix.makeTranslation(v[0]-center[0],v[1]-center[1],v[2]-center[2]);batch.setMatrixAt(i,matrix);});
+    previewScene.add(batch);
+  }
+  const radius=Math.hypot(...hi.map((v,i)=>(v-lo[i]+1)/2));
+  const pc=new THREE.OrthographicCamera(-radius*1.05,radius*1.05,radius*1.05,-radius*1.05,.1,radius*8);
+  pc.position.set(17,12,23).normalize().multiplyScalar(radius*3);pc.lookAt(0,0,0);
+  const target=new THREE.WebGLRenderTarget(256,256,{depthBuffer:true});
+  target.texture.colorSpace=THREE.SRGBColorSpace;
+  const previous=renderer.getRenderTarget();
+  let url;
+  try{
+    renderer.setRenderTarget(target);renderer.clear();renderer.render(previewScene,pc);
+    const pixels=new Uint8Array(256*256*4);renderer.readRenderTargetPixels(target,0,0,256,256,pixels);
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+    const ctx=canvas.getContext('2d'),im=ctx.createImageData(256,256);
+    for(let y=0;y<256;y++)im.data.set(pixels.subarray((255-y)*1024,(256-y)*1024),y*1024);
+    ctx.putImageData(im,0,0);url=canvas.toDataURL('image/png');
+  }finally{renderer.setRenderTarget(previous);target.dispose();previewScene.children.forEach(o=>o.dispose());mats.forEach(o=>o.dispose());}
+  const result={url,total:m.voxels.length,signature:modelSignature(m)};
+  previews.set(id,result);return result;
+}
+function updateGalleryCard(card,index,preview){
+  const s=progress.games[levels[index]],valid=preview&&s?.signature===preview.signature&&Array.isArray(s.remaining);
+  const pct=valid?Math.max(0,Math.min(100,Math.floor(100*(preview.total-s.remaining.length)/preview.total))):0;
+  card.querySelector('.gallery-status').textContent=valid&&s.ended==='won'?'✓ Concluída':valid&&s.ended==='lost'?'Reiniciar partida':pct?'Continuar · '+pct+'%':'Jogar';
+  card.querySelector('progress').value=pct;
+  card.classList.toggle('current',index===level);
+}
+async function openGallery(){
+  if(gallery.open)return;
+  saveProgress();const generation=++galleryGeneration;
+  galleryGrid.replaceChildren();
+  for(let i=0;i<levels.length;i++){
+    const card=document.createElement('button');card.type='button';card.className='gallery-card';
+    const art=document.createElement('div');art.className='gallery-art';art.textContent=galleryIcons[i]||'◆';
+    const number=document.createElement('small');number.textContent='FASE '+String(i+1).padStart(2,'0');
+    const name=document.createElement('strong');name.textContent=galleryNames[i];
+    const status=document.createElement('span');status.className='gallery-status';
+    const bar=document.createElement('progress');bar.max=100;bar.setAttribute('aria-label','Progresso de '+galleryNames[i]);
+    card.append(art,number,name,status,bar);galleryGrid.append(card);
+    updateGalleryCard(card,i,previews.get(levels[i]));
+    card.onclick=async()=>{
+      if(galleryBusy)return;galleryBusy=true;
+      galleryGrid.querySelectorAll('button').forEach(b=>b.disabled=true);
+      try{await loadLevel(i);gallery.close();}catch(e){$('gallery-error').textContent=e.message;}
+      finally{galleryBusy=false;galleryGrid.querySelectorAll('button').forEach(b=>b.disabled=false);}
+    };
+  }
+  $('gallery-error').textContent='';gallery.showModal();
+  for(let i=0;i<levels.length;i++){
+    if(generation!==galleryGeneration||!gallery.open)break;
+    const card=galleryGrid.children[i];
+    try{
+      const preview=await getPreview(levels[i]);
+      if(generation!==galleryGeneration||!gallery.open)break;
+      const img=document.createElement('img');img.src=preview.url;img.alt='';card.querySelector('.gallery-art').replaceChildren(img);
+      updateGalleryCard(card,i,preview);
+    }catch{/* Emoji fallback remains usable if a thumbnail fails. */}
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+}
+galleryOpen.onclick=openGallery;
+$('gallery-close').onclick=()=>{if(!galleryBusy)gallery.close();};
+gallery.addEventListener('cancel',e=>{if(galleryBusy)e.preventDefault();});
+gallery.addEventListener('close',()=>{galleryGeneration++;galleryOpen.focus();});
 new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
-$('restart').onclick=()=>{if(model)reset()};$('next-level').onclick=()=>loadLevel((level+1)%levels.length).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(levels.indexOf(progress.active)).catch(async e=>{say(e.message);if(progress.active===levels[0])throw e;await loadLevel(0)});renderer.setAnimationLoop(t=>{if(t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+$('restart').onclick=()=>{if(model)reset()};$('next-level').onclick=()=>loadLevel((level+1)%levels.length).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(levels.indexOf(progress.active)).catch(async e=>{say(e.message);if(progress.active===levels[0])throw e;await loadLevel(0)});renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
