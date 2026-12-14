@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 const $=id=>document.getElementById(id), host=$('scene');
 let colors,names,materials,model,level=0;
 const levels=['heart','cube','croissant','apple','strawberry'];
@@ -8,7 +7,44 @@ const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(38,1,.1,100),r
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);camera.position.set(17,12,23);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=15;controls.maxDistance=45;
 scene.add(new THREE.HemisphereLight(0xffffff,0x605070,2));const light=new THREE.DirectionalLight(0xffffff,3);light.position.set(8,15,12);scene.add(light);
-const geometry=new RoundedBoxGeometry(.96,.96,.96,2,.075);
+// Seamless voxels: solid unit cubes with a shading-only rounded bevel.
+// Positions remain on the exact cell boundary, so no interior color can leak
+// through gaps, even at intersections of four cells. Smooth normals retain
+// the plastic edge highlights without physically cutting away corners.
+function createSeamlessVoxelGeometry(){
+  const half=.5, bevel=.075, inner=half-bevel;
+  const grid=[-half,-half+bevel/2,-inner,inner,half-bevel/2,half];
+  const positions=[],normals=[],indices=[];
+  const faces=[
+    [[1,0,0],[0,1,0],[0,0,1]],
+    [[-1,0,0],[0,1,0],[0,0,-1]],
+    [[0,1,0],[0,0,1],[1,0,0]],
+    [[0,-1,0],[0,0,1],[-1,0,0]],
+    [[0,0,1],[1,0,0],[0,1,0]],
+    [[0,0,-1],[1,0,0],[0,-1,0]]
+  ];
+  for(const [n,u,v] of faces){
+    const start=positions.length/3;
+    for(const b of grid)for(const a of grid){
+      const p=n.map((axis,i)=>axis*half+u[i]*a+v[i]*b);
+      positions.push(...p);
+      const normal=p.map(x=>x-THREE.MathUtils.clamp(x,-inner,inner));
+      const len=Math.hypot(...normal);
+      normals.push(...normal.map(x=>x/len));
+    }
+    for(let y=0;y<grid.length-1;y++)for(let x=0;x<grid.length-1;x++){
+      const i=start+y*grid.length+x,j=i+grid.length;
+      indices.push(i,i+1,j+1,i,j+1,j);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  geo.setIndex(indices);
+  geo.computeBoundingBox();geo.computeBoundingSphere();
+  return geo;
+}
+const geometry=createSeamlessVoxelGeometry();
 const group=new THREE.Group();scene.add(group);const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],key=(x,y,z)=>`${x},${y},${z}`;
 let vox,slots,queue,removed,ended,flights=[],last=0;
 function reset(){
