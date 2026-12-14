@@ -65,6 +65,33 @@ function isUnlocked(index,free=progress.freeMode,completed=progress.completed){
   return Number.isInteger(index)&&index>=0&&index<levels.length&&
     (free||index<=1||completed.includes(levels[index])||completed.includes(levels[index-1]));
 }
+const levelTotals={"training":26,"heart":951,"croissant":889,"apple":679,"strawberry":693,"watermelon":740,"mushroom":637,"cake":695,"burger":834,"duck":618,"bear":726};
+// UX-04.1: skip completed phases, then wrap to earlier unfinished ones.
+function nextPlayableIndex(ids,current,completed,free){
+  const candidates=ids.map((id,i)=>i).filter(i=>i>0&&i!==current&&!completed.includes(ids[i])&&(free||i===1||completed.includes(ids[i-1])));
+  return candidates.find(i=>i>current)??candidates[0]??-1;
+}
+function nextAction(){
+  const complete=levels.slice(1).every(id=>progress.completed.includes(id));
+  const index=nextPlayableIndex(levels,level,progress.completed,progress.freeMode);
+  if(index<0)return {index,complete,label:'Escolher fase'};
+  const snapshot=progress.games[levels[index]];
+  const partial=snapshot?.ended==='playing'&&Array.isArray(snapshot.remaining)&&
+    (snapshot.slots?.some(Boolean)||snapshot.remaining.length<(galleryMetadata(levels[index])?.total??levelTotals[levels[index]]??0));
+  return {index,complete,label:(partial?'Continuar':'Jogar')+' — Fase '+String(index).padStart(2,'0')};
+}
+let navigatingNext=false;
+async function goNext(){
+  if(navigatingNext)return;
+  navigatingNext=true;
+  victoryNext.disabled=true;$('next-level').disabled=true;
+  try{
+    const action=nextAction();
+    if(action.index<0){await openGallery();return;}
+    await loadLevel(action.index);
+  }catch(e){say(e.message);if(!victoryPanel.hidden)victoryStats.textContent=e.message;}
+  finally{navigatingNext=false;victoryNext.disabled=false;$('next-level').disabled=false;}
+}
 function resumeIndex(){
   const active=levels.indexOf(progress.active);
   if(isUnlocked(active))return active;
@@ -356,7 +383,7 @@ const trophy=document.createElement('div');trophy.textContent='🏆';trophy.setA
 const victoryTitle=document.createElement('h2');victoryTitle.textContent='Fase concluída!';victoryTitle.style.margin='8px 0';
 const victoryStats=document.createElement('p');victoryStats.style.color='#e8d5ff';
 const victoryNext=document.createElement('button');victoryNext.type='button';victoryNext.style.background='#8050c9';victoryNext.style.width='100%';
-victoryNext.onclick=async()=>{victoryNext.disabled=true;try{await loadLevel((level===levels.length-1?1:level+1))}catch(e){say(e.message);victoryStats.textContent=e.message;victoryNext.disabled=false}};
+victoryNext.onclick=goNext;
 victoryCard.append(trophy,victoryTitle,victoryStats,victoryNext);victoryPanel.append(victoryCard);host.append(victoryPanel);
 function hideVictory(){
   victoryPanel.hidden=true;victoryPanel.style.display='none';
@@ -364,9 +391,12 @@ function hideVictory(){
   victoryNext.disabled=false;
 }
 function showVictory(celebrate=true){
-  victoryTitle.textContent=level===0?'Treinamento concluído!':'Fase concluída!';
-  victoryStats.textContent=model.name+' · '+removed+' cubos coletados';
-  victoryNext.textContent=level===0?'Jogar fase 01 →':level===levels.length-1?'Voltar à fase 01':'Próxima fase →';
+  const action=nextAction();
+  victoryTitle.textContent=action.complete?'Jogo concluído!':level===0?'Treinamento concluído!':'Fase concluída!';
+  victoryStats.textContent=action.complete?'Parabéns! Você concluiu todas as '+(levels.length-1)+' fases.':model.name+' · '+removed+' cubos coletados';
+  victoryNext.textContent=action.label;
+  $('next-level').textContent=action.label;
+  victoryPanel.setAttribute('aria-label',victoryTitle.textContent);
   victoryPanel.hidden=false;victoryPanel.style.display='flex';
   if(!celebrate||reducedMotion.matches)return;
   if(victoryCard.animate)victoryCard.animate([{opacity:0,transform:'translateY(14px) scale(.85)'},{opacity:1,transform:'translateY(0) scale(1.04)',offset:.72},{opacity:1,transform:'scale(1)'}],{duration:420,easing:'ease-out'});
@@ -512,6 +542,7 @@ freeModeToggle.onchange=async()=>{
   try{
     if(!isUnlocked(level))await loadLevel(resumeIndex());
     persistProgress();
+    if(ended&&!vox.size)showVictory(false);
   }catch(e){
     progress.freeMode=previous;freeModeToggle.checked=previous;persistProgress();
     $('gallery-error').textContent=e.message;
@@ -527,9 +558,9 @@ let tutorialStep=-1,tutorialBaseline=0;
 const tutorialSteps=[
   {target:'scene',title:'Gire o modelo',body:'Arraste o cubo ou toque em Girar para observar as três cores.'},
   {target:'queue',title:'Escolha um coletor',body:'Toque em um coletor de uma cor exposta no cubo.'},
-  {target:'slots',title:'Observe a coleta',body:'Os cubos expostos voam automaticamente para o coletor da mesma cor.'},
+  {target:'slots',title:'Observe a coleta automática',body:'Os cubos expostos da mesma cor são recolhidos automaticamente pelo coletor selecionado.'},
   {target:'slots',title:'Gerencie os espaços',body:'Você tem cinco espaços. Um coletor libera o espaço quando termina. Evite ocupar todos com cores escondidas.'},
-  {target:'queue',title:'Conclua o treinamento',body:'Colete os cubos restantes. Use Dica se precisar. Ao terminar, você poderá entrar na fase 01.'}
+  {target:'queue',title:'Conclua o treinamento',body:'Colete os cubos restantes. Use Dica se precisar. Ao terminar, você poderá continuar na próxima fase disponível.'}
 ];
 function clearTutorialHighlight(){document.querySelectorAll('.tutorial-highlight').forEach(el=>el.classList.remove('tutorial-highlight'));}
 function showTutorialStep(){
@@ -571,11 +602,11 @@ function tutorialOnArrival(){if(level===0&&tutorialStep===2&&removed>tutorialBas
 $('tutorial-open').onclick=async()=>{
   try{if(level!==0)await loadLevel(0);if(level===0){closeTraining();reset();startTutorial();}}catch(e){say(e.message);}
 };
-$('tutorial-skip').onclick=()=>loadLevel(1).catch(e=>say(e.message));
+$('tutorial-skip').onclick=goNext;
 $('tutorial-next').onclick=advanceTutorial;
 $('tutorial-back').onclick=()=>{if(level===0&&tutorialStep>0){tutorialStep--;if(tutorialStep===2)tutorialBaseline=removed;ui();showTutorialStep();}};
 let tutorialCameraStart=null;
 controls.addEventListener('start',()=>{tutorialCameraStart=level===0&&tutorialStep===0?camera.position.clone():null;});
 controls.addEventListener('end',()=>{if(tutorialCameraStart&&tutorialCameraStart.distanceTo(camera.position)>.05)tutorialOnRotation();tutorialCameraStart=null;});
 new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
-$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=()=>loadLevel((level===levels.length-1?1:level+1)).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=goNext;$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
