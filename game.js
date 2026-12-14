@@ -12,7 +12,7 @@ const controls=new OrbitControls(camera,renderer.domElement);controls.enablePan=
 // through gaps, even at intersections of four cells. Fixed vertex shading
 // retains subtle edge definition without physically cutting away corners.
 function createSeamlessVoxelGeometry(){
-  const half=.5, bevel=.075, inner=half-bevel;
+  const half=.5, bevel=.09, inner=half-bevel;
   const grid=[-half,-half+bevel/2,-inner,inner,half-bevel/2,half];
   const positions=[],normals=[],indices=[],shades=[];
   const faces=[
@@ -33,9 +33,11 @@ function createSeamlessVoxelGeometry(){
       normals.push(...normal.map(x=>x/len));
       // Fixed object-space shading: identical lateral faces, subtle top/bottom
       // distinction and a narrow edge gradient. Values are linear RGB gains.
-      const base=1+n[1]*.05;
+      const base=1+n[1]*.03;
       const edge=THREE.MathUtils.clamp((Math.max(Math.abs(a),Math.abs(b))-inner)/bevel,0,1);
-      const shade=THREE.MathUtils.clamp(base-.05*edge,.95,1.05);
+      // VQ-10: visible seams without gaps; sRGB-equivalent edge contrast.
+      // A 20% linear gain reduction is approximately 9% in display RGB.
+      const shade=base*(1-.20*edge);
       shades.push(shade,shade,shade);
     }
     for(let y=0;y<grid.length-1;y++)for(let x=0;x<grid.length-1;x++){
