@@ -207,7 +207,7 @@ function reset(){
     queue.push({c,n});
   }}
   $('progress').max=model.voxels.length;
-  $('level-label').textContent=labMode?'LAB':'FASE '+String(level).padStart(2,'0');
+  $('level-label').textContent=labMode?'LAB · '+labNames[labConfig.profile]:'FASE '+String(level).padStart(2,'0');
   syncLabMode();
   $('next-level').hidden=true;
   const radius=Math.hypot(...max.map((v,i)=>(v-min[i]+1)/2));
@@ -239,7 +239,7 @@ async function loadLevel(index){
   if(level===0&&!ended)startTutorial();
 }
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
-function ui(){ saveProgress(); $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null)||!trainingAllowsCollector(q);b.onclick=()=>{if(b.disabled||!trainingAllowsCollector(queue[i]))return;slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui();tutorialOnCollector()};return b}));if(level===0&&(tutorialStep===1||tutorialStep===3))showTutorialStep();}
+function ui(){ saveProgress(); $('score').textContent=removed+' / '+model.voxels.length+' cubos';$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null)||!trainingAllowsCollector(q);b.onclick=()=>{if(b.disabled||!trainingAllowsCollector(queue[i]))return;slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui();tutorialOnCollector()};return b}));if(level===0&&(tutorialStep===1||tutorialStep===3))showTutorialStep();}
 // Randomized voxel collection SFX, independent of background music.
 // UX-05: independent, versioned preferences; migrate legacy toggles.
 const SETTINGS_KEY='voxel-puzzle-settings-v1';
@@ -585,7 +585,7 @@ freeModeToggle.onchange=()=>setFreeMode(freeModeToggle.checked);
 galleryOpen.onclick=openGallery;
 $('gallery-close').onclick=()=>{if(!galleryBusy)gallery.close();};
 gallery.addEventListener('cancel',e=>{if(galleryBusy)e.preventDefault();});
-gallery.addEventListener('close',()=>{galleryOpen.focus();});
+gallery.addEventListener('close',()=>{$('nav-open').focus();});
 // UX-04: isolated training level. Normal level checkpoints remain untouched.
 const tutorial=$('tutorial-panel');
 let tutorialStep=-1,tutorialBaseline=0,tutorialCleared=false;
@@ -666,7 +666,7 @@ function startMusic(){if(settings.musicEnabled&&settings.musicVolume>0&&music.pa
 function applySettings(gesture=false){
   music.volume=settings.musicVolume;
   if(!settings.musicEnabled||settings.musicVolume===0)music.pause();else if(gesture)startMusic();
-  musicButton.textContent=settings.musicEnabled?'🔊':'🔇';
+  musicButton.textContent=settings.musicEnabled?'🔊 Música: ligada':'🔇 Música: desligada';
   musicButton.setAttribute('aria-pressed',String(settings.musicEnabled));
   musicButton.setAttribute('aria-label',settings.musicEnabled?'Desativar música':'Ativar música');
   if(popGain)popGain.gain.value=settings.sfxEnabled?settings.sfxVolume:0;
@@ -805,5 +805,18 @@ $('lab-start').onclick=()=>launchLab(false);
 $('lab-continue').onclick=()=>launchLab(true);
 $('lab-return').onclick=goNext;
 applySettings();persistSettings();
-new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
-$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=goNext;$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&!settingsDialog.open&&!resetDialog.open&&!labDialog.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+// UX-06: modal navigation uses the existing action handlers.
+const navDialog=$('nav-dialog'),navOpen=$('nav-open');
+navOpen.onclick=()=>{if(settingsBusy||galleryBusy||labBusy||navigatingNext)return;saveProgress();navDialog.showModal();navOpen.setAttribute('aria-expanded','true');};
+$('nav-close').onclick=()=>navDialog.close();
+navDialog.addEventListener('close',()=>{navOpen.setAttribute('aria-expanded','false');if(!gallery.open&&!labDialog.open&&!settingsDialog.open)navOpen.focus();});
+for(const id of ['gallery-open','tutorial-open','lab-open','lab-return']){
+  const button=$(id),handler=button.onclick;
+  button.onclick=async e=>{navDialog.close();await handler?.call(button,e);};
+}
+new ResizeObserver(()=>{
+  const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
+  renderer.setSize(w,h,false);
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+}).observe(host);
+$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=()=>{navDialog.close();return goNext();};$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&!settingsDialog.open&&!resetDialog.open&&!labDialog.open&&!navDialog.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
