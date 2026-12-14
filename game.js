@@ -60,13 +60,34 @@ let vox,slots,queue,removed,ended,flights=[],last=0;
 // UX-01: versioned local save, with a separate checkpoint per model.
 const SAVE_KEY='voxel-puzzle-progress-v1';
 let progress=readProgress(), restoring=false, loadRequest=0;
+// UX-03: achievements survive restarting a completed level.
+function isUnlocked(index,free=progress.freeMode,completed=progress.completed){
+  return Number.isInteger(index)&&index>=0&&index<levels.length&&
+    (free||index===0||completed.includes(levels[index])||completed.includes(levels[index-1]));
+}
+function resumeIndex(){
+  const active=levels.indexOf(progress.active);
+  if(isUnlocked(active))return active;
+  const next=levels.findIndex((id,i)=>isUnlocked(i)&&!progress.completed.includes(id));
+  return next>=0?next:0;
+}
+function persistProgress(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(progress))}catch{}}
+function recordVictory(){
+  const id=levels[level];
+  if(!progress.completed.includes(id))progress.completed.push(id);
+  persistProgress();
+}
 function readProgress(){
   try{
     const data=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');
     if(data?.version===1&&data.games&&typeof data.games==='object'&&!Array.isArray(data.games))
-      return {version:1,active:levels.includes(data.active)?data.active:levels[0],games:data.games};
+      {
+        const completed=levels.filter(id=>(Array.isArray(data.completed)&&data.completed.includes(id))||
+          (data.games[id]?.ended==='won'&&Array.isArray(data.games[id].remaining)&&data.games[id].remaining.length===0));
+        return {version:1,active:levels.includes(data.active)?data.active:levels[0],games:data.games,completed,freeMode:data.freeMode===true};
+      }
   }catch{}
-  return {version:1,active:levels[0],games:{}};
+  return {version:1,active:levels[0],games:{},completed:[],freeMode:false};
 }
 function modelSignature(m){
   const str=JSON.stringify([m.id,m.capacity,m.colors,m.voxels]);
@@ -83,7 +104,7 @@ function saveProgress(){
     ended:ended?'lost':!vox.size?'won':'playing'};
   if(!vox.size)snapshot.ended='won';
   progress.active=levels[level];progress.games[progress.active]=snapshot;
-  try{localStorage.setItem(SAVE_KEY,JSON.stringify(progress))}catch{}
+  persistProgress();
 }
 function validSnapshot(s){
   if(!s||s.signature!==modelSignature(model)||!Array.isArray(s.remaining)||
@@ -109,7 +130,7 @@ function restoreProgress(snapshot){
   queue=snapshot.queue.map(q=>({...q}));
   removed=model.voxels.length-vox.size;
   ended=snapshot.ended!=='playing';
-  if(snapshot.ended==='won'){say('Você venceu!');$('next-level').hidden=false;showVictory(false);}
+  if(snapshot.ended==='won'){recordVictory();say('Você venceu!');$('next-level').hidden=false;showVictory(false);}
   else if(snapshot.ended==='lost')say('Sem espaços livres. Reinicie e tente outra sequência.');
   else say(model.name+' — partida recuperada.');
   ui();return true;
@@ -145,12 +166,14 @@ function reset(){
 }
 async function loadLevel(index){
   if(!Number.isInteger(index)||!levels[index])throw Error('Fase inválida');
+  if(!isUnlocked(index))throw Error('Conclua a fase anterior para desbloquear este modelo.');
   const request=++loadRequest;
   saveProgress();
   const response=await fetch(new URL('./models/'+levels[index]+'.json',import.meta.url),{cache:'no-cache'});
   if(!response.ok)throw Error('Modelo indisponível: '+response.status);
   const loaded=await response.json();
   if(request!==loadRequest)return;
+  if(!isUnlocked(index))throw Error('Fase bloqueada.');
   saveProgress();
   model=loaded;level=index;$('level-select').value=String(index);colors=model.colors;names=model.names;
   if(materials)materials.forEach(m=>m.dispose());
@@ -354,7 +377,7 @@ function showVictory(celebrate=true){
   }
 }
 function finishGame(){
-  if(!vox.size&&!flights.length&&!ended){ended=true;say('Você venceu!');$('next-level').hidden=false;ui();showVictory();}
+  if(!vox.size&&!flights.length&&!ended){ended=true;recordVictory();say('Você venceu!');$('next-level').hidden=false;ui();showVictory();}
 }
 function animateFlights(now){
   let changed=false,completedCollector=false;const impacted=new Set();
@@ -409,7 +432,7 @@ function tick(){
   if(!ended&&vox.size&&!moved&&!flights.length&&!slots.includes(null)){ended=true;say('Sem espaços livres. Reinicie e tente outra sequência.');ui();}
 }
 // UX-02: render actual full models into cached thumbnails using one WebGL context.
-const gallery=$('level-gallery'),galleryGrid=$('gallery-grid'),galleryOpen=$('gallery-open');
+const gallery=$('level-gallery'),galleryGrid=$('gallery-grid'),galleryOpen=$('gallery-open'),freeModeToggle=$('free-mode');
 const galleryNames=[...$('level-select').options].map(o=>o.textContent);
 const galleryIcons=['❤️','🥐','🍎','🍓','🍉','🍄','🎂','🍔','🐤','🧸'];
 const previews=new Map();
@@ -452,12 +475,17 @@ async function getPreview(id){
 function updateGalleryCard(card,index,preview){
   const s=progress.games[levels[index]],valid=preview&&s?.signature===preview.signature&&Array.isArray(s.remaining);
   const pct=valid?Math.max(0,Math.min(100,Math.floor(100*(preview.total-s.remaining.length)/preview.total))):0;
-  card.querySelector('.gallery-status').textContent=valid&&s.ended==='won'?'✓ Concluída':valid&&s.ended==='lost'?'Reiniciar partida':pct?'Continuar · '+pct+'%':'Jogar';
+  const locked=!isUnlocked(index),won=progress.completed.includes(levels[index]);
+  card.querySelector('.gallery-status').textContent=locked?'🔒 Bloqueada':won?(valid&&s.ended==='won'?'✓ Concluída':pct?'✓ Concluída · '+pct+'%':'✓ Concluída · Jogar') :valid&&s.ended==='lost'?'Reiniciar partida':pct?'Continuar · '+pct+'%':'Jogar';
+  card.classList.toggle('locked',locked);
+  card.disabled=galleryBusy||locked;
+  card.setAttribute('aria-label',galleryNames[index]+' — '+card.querySelector('.gallery-status').textContent);
   card.querySelector('progress').value=pct;
   card.classList.toggle('current',index===level);
 }
 async function openGallery(){
   if(gallery.open)return;
+  freeModeToggle.checked=progress.freeMode;
   saveProgress();const generation=++galleryGeneration;
   galleryGrid.replaceChildren();
   for(let i=0;i<levels.length;i++){
@@ -470,10 +498,10 @@ async function openGallery(){
     card.append(art,number,name,status,bar);galleryGrid.append(card);
     updateGalleryCard(card,i,previews.get(levels[i]));
     card.onclick=async()=>{
-      if(galleryBusy)return;galleryBusy=true;
+      if(galleryBusy||!isUnlocked(i))return;galleryBusy=true;freeModeToggle.disabled=true;
       galleryGrid.querySelectorAll('button').forEach(b=>b.disabled=true);
       try{await loadLevel(i);gallery.close();}catch(e){$('gallery-error').textContent=e.message;}
-      finally{galleryBusy=false;galleryGrid.querySelectorAll('button').forEach(b=>b.disabled=false);}
+      finally{galleryBusy=false;freeModeToggle.disabled=false;refreshGalleryCards();}
     };
   }
   $('gallery-error').textContent='';gallery.showModal();
@@ -489,9 +517,26 @@ async function openGallery(){
     await new Promise(resolve=>requestAnimationFrame(resolve));
   }
 }
+function refreshGalleryCards(){
+  [...galleryGrid.children].forEach((card,i)=>updateGalleryCard(card,i,previews.get(levels[i])));
+}
+freeModeToggle.onchange=async()=>{
+  if(galleryBusy){freeModeToggle.checked=progress.freeMode;return;}
+  const previous=progress.freeMode;
+  progress.freeMode=freeModeToggle.checked;
+  galleryBusy=true;freeModeToggle.disabled=true;refreshGalleryCards();
+  $('gallery-error').textContent='';
+  try{
+    if(!isUnlocked(level))await loadLevel(resumeIndex());
+    persistProgress();
+  }catch(e){
+    progress.freeMode=previous;freeModeToggle.checked=previous;persistProgress();
+    $('gallery-error').textContent=e.message;
+  }finally{galleryBusy=false;freeModeToggle.disabled=false;refreshGalleryCards();}
+};
 galleryOpen.onclick=openGallery;
 $('gallery-close').onclick=()=>{if(!galleryBusy)gallery.close();};
 gallery.addEventListener('cancel',e=>{if(galleryBusy)e.preventDefault();});
 gallery.addEventListener('close',()=>{galleryGeneration++;galleryOpen.focus();});
 new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
-$('restart').onclick=()=>{if(model)reset()};$('next-level').onclick=()=>loadLevel((level+1)%levels.length).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(levels.indexOf(progress.active)).catch(async e=>{say(e.message);if(progress.active===levels[0])throw e;await loadLevel(0)});renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+$('restart').onclick=()=>{if(model)reset()};$('next-level').onclick=()=>loadLevel((level+1)%levels.length).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===0)throw e;await loadLevel(0)});renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
