@@ -6,15 +6,15 @@ const levels=['heart','cube','croissant','apple','strawberry'];
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(38,1,.1,100),renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);camera.position.set(17,12,23);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=15;controls.maxDistance=45;
-scene.add(new THREE.HemisphereLight(0xffffff,0x605070,2));const light=new THREE.DirectionalLight(0xffffff,3);light.position.set(8,15,12);scene.add(light);
+// VQ-09: voxel colors are unlit and independent of camera and scene lighting.
 // Seamless voxels: solid unit cubes with a shading-only rounded bevel.
 // Positions remain on the exact cell boundary, so no interior color can leak
-// through gaps, even at intersections of four cells. Smooth normals retain
-// the plastic edge highlights without physically cutting away corners.
+// through gaps, even at intersections of four cells. Fixed vertex shading
+// retains subtle edge definition without physically cutting away corners.
 function createSeamlessVoxelGeometry(){
   const half=.5, bevel=.075, inner=half-bevel;
   const grid=[-half,-half+bevel/2,-inner,inner,half-bevel/2,half];
-  const positions=[],normals=[],indices=[];
+  const positions=[],normals=[],indices=[],shades=[];
   const faces=[
     [[1,0,0],[0,1,0],[0,0,1]],
     [[-1,0,0],[0,1,0],[0,0,-1]],
@@ -31,6 +31,12 @@ function createSeamlessVoxelGeometry(){
       const normal=p.map(x=>x-THREE.MathUtils.clamp(x,-inner,inner));
       const len=Math.hypot(...normal);
       normals.push(...normal.map(x=>x/len));
+      // Fixed object-space shading: identical lateral faces, subtle top/bottom
+      // distinction and a narrow edge gradient. Values are linear RGB gains.
+      const base=1+n[1]*.05;
+      const edge=THREE.MathUtils.clamp((Math.max(Math.abs(a),Math.abs(b))-inner)/bevel,0,1);
+      const shade=THREE.MathUtils.clamp(base-.05*edge,.95,1.05);
+      shades.push(shade,shade,shade);
     }
     for(let y=0;y<grid.length-1;y++)for(let x=0;x<grid.length-1;x++){
       const i=start+y*grid.length+x,j=i+grid.length;
@@ -40,6 +46,7 @@ function createSeamlessVoxelGeometry(){
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geo.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
   geo.setIndex(indices);
   geo.computeBoundingBox();geo.computeBoundingSphere();
   return geo;
@@ -80,7 +87,7 @@ async function loadLevel(index){
   if(!response.ok)throw Error('Modelo indisponível: '+response.status);
   model=await response.json();level=index;$('level-select').value=String(index);colors=model.colors;names=model.names;
   if(materials)materials.forEach(m=>m.dispose());
-  materials=colors.map(color=>new THREE.MeshStandardMaterial({color,roughness:.55}));
+  materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
   reset();
 }
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
