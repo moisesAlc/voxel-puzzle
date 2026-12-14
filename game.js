@@ -434,7 +434,6 @@ function tick(){
 // UX-02: render actual full models into cached thumbnails using one WebGL context.
 const gallery=$('level-gallery'),galleryGrid=$('gallery-grid'),galleryOpen=$('gallery-open'),freeModeToggle=$('free-mode');
 const galleryNames=[...$('level-select').options].map(o=>o.textContent);
-const galleryIcons=['❤️','🥐','🍎','🍓','🍉','🍄','🎂','🍔','🐤','🧸'];
 const previews=new Map();
 let galleryGeneration=0,galleryBusy=false;
 async function getPreview(id){
@@ -483,6 +482,14 @@ function updateGalleryCard(card,index,preview){
   card.querySelector('progress').value=pct;
   card.classList.toggle('current',index===level);
 }
+function showGalleryPreview(card,preview){
+  const art=card.querySelector('.gallery-art');
+  if(art.querySelector('img'))return;
+  const img=document.createElement('img');img.src=preview.url;img.alt='';
+  art.replaceChildren(img);
+  art.removeAttribute('aria-busy');
+  art.classList.remove('preview-loading','preview-error');
+}
 async function openGallery(){
   if(gallery.open)return;
   if(tutorialStep>=0)endTutorial();
@@ -491,13 +498,15 @@ async function openGallery(){
   galleryGrid.replaceChildren();
   for(let i=0;i<levels.length;i++){
     const card=document.createElement('button');card.type='button';card.className='gallery-card';
-    const art=document.createElement('div');art.className='gallery-art';art.textContent=galleryIcons[i]||'◆';
+    const art=document.createElement('div');art.className='gallery-art preview-loading';art.setAttribute('aria-busy','true');
     const number=document.createElement('small');number.textContent='FASE '+String(i+1).padStart(2,'0');
     const name=document.createElement('strong');name.textContent=galleryNames[i];
     const status=document.createElement('span');status.className='gallery-status';
     const bar=document.createElement('progress');bar.max=100;bar.setAttribute('aria-label','Progresso de '+galleryNames[i]);
     card.append(art,number,name,status,bar);galleryGrid.append(card);
-    updateGalleryCard(card,i,previews.get(levels[i]));
+    const cached=previews.get(levels[i]);
+    if(cached)showGalleryPreview(card,cached);
+    updateGalleryCard(card,i,cached);
     card.onclick=async()=>{
       if(galleryBusy||!isUnlocked(i))return;galleryBusy=true;freeModeToggle.disabled=true;
       galleryGrid.querySelectorAll('button').forEach(b=>b.disabled=true);
@@ -509,12 +518,18 @@ async function openGallery(){
   for(let i=0;i<levels.length;i++){
     if(generation!==galleryGeneration||!gallery.open)break;
     const card=galleryGrid.children[i];
+    if(previews.has(levels[i]))continue;
     try{
       const preview=await getPreview(levels[i]);
       if(generation!==galleryGeneration||!gallery.open)break;
-      const img=document.createElement('img');img.src=preview.url;img.alt='';card.querySelector('.gallery-art').replaceChildren(img);
+      showGalleryPreview(card,preview);
       updateGalleryCard(card,i,preview);
-    }catch{/* Emoji fallback remains usable if a thumbnail fails. */}
+    }catch{
+      if(generation!==galleryGeneration||!gallery.open)break;
+      const art=card.querySelector('.gallery-art');
+      art.classList.remove('preview-loading');art.classList.add('preview-error');
+      art.removeAttribute('aria-busy');art.textContent='Miniatura indisponível';
+    }
     await new Promise(resolve=>requestAnimationFrame(resolve));
   }
 }
