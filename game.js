@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {generateVariableQueue,validateQueue,PROFILES} from './src/variable-collectors.mjs';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 const $=id=>document.getElementById(id), host=$('scene');
 let colors,names,materials,model,level=0;
@@ -60,6 +61,24 @@ let vox,slots,queue,removed,ended,flights=[],last=0;
 // UX-01: versioned local save, with a separate checkpoint per model.
 const SAVE_KEY='voxel-puzzle-progress-v1';
 let progress=readProgress(), restoring=false, loadRequest=0;
+// GP-01.1c: laboratory state never enters the campaign save or level list.
+const LAB_KEY='voxel-puzzle-lab-v1';
+const labNames={easy:'Fácil',normal:'Normal',hard:'Difícil',expert:'Especialista'};
+let labMode=false,labConfig=null,labQueue=null,labBusy=false;
+let labStore=readLabStore();
+function readLabStore(){
+  try{const d=JSON.parse(localStorage.getItem(LAB_KEY)||'null');if(d?.version===1&&d.games&&typeof d.games==='object'&&!Array.isArray(d.games))return d;}catch{}
+  return {version:1,active:null,games:{}};
+}
+function persistLab(){try{localStorage.setItem(LAB_KEY,JSON.stringify(labStore));}catch{}}
+function labId(config){return config.profile+':'+config.seed;}
+function validLabConfig(config){return config&&Object.hasOwn(PROFILES,config.profile)&&Number.isSafeInteger(config.seed)&&config.seed>=0&&config.seed<=0xffffffff;}
+function syncLabMode(){
+  $('lab-return').hidden=!labMode;
+  $('lab-banner').hidden=!labMode;
+  if(labMode)$('lab-banner').textContent='Experimental · '+labNames[labConfig.profile]+' · Seed '+labConfig.seed;
+}
+
 // UX-03: achievements survive restarting a completed level.
 function isUnlocked(index,free=progress.freeMode,completed=progress.completed){
   return Number.isInteger(index)&&index>=0&&index<levels.length&&
@@ -86,6 +105,7 @@ async function goNext(){
   navigatingNext=true;
   victoryNext.disabled=true;$('next-level').disabled=true;
   try{
+    if(labMode){await loadLevel(resumeIndex());return;}
     const action=nextAction();
     if(action.index<0){await openGallery();return;}
     await loadLevel(action.index);
@@ -100,6 +120,7 @@ function resumeIndex(){
 }
 function persistProgress(){try{localStorage.setItem(SAVE_KEY,JSON.stringify(progress))}catch{}}
 function recordVictory(){
+  if(labMode)return;
   const id=levels[level];
   if(!progress.completed.includes(id))progress.completed.push(id);
   persistProgress();
@@ -130,6 +151,7 @@ function saveProgress(){
     queue:queue.map(q=>({c:q.c,n:q.n})),
     ended:ended?'lost':!vox.size?'won':'playing'};
   if(!vox.size)snapshot.ended='won';
+  if(labMode){const id=labId(labConfig);labStore.active={...labConfig};labStore.games[id]=snapshot;persistLab();return;}
   progress.active=levels[level];progress.games[progress.active]=snapshot;
   persistProgress();
 }
@@ -141,7 +163,7 @@ function validSnapshot(s){
   if(remaining.size!==s.remaining.length||s.remaining.some(k=>!vox.has(k)))return false;
   const counts=colors.map(()=>0),assigned=colors.map(()=>0);
   for(const k of remaining)counts[vox.get(k).c]++;
-  const valid=q=>q&&Number.isInteger(q.c)&&q.c>=0&&q.c<colors.length&&Number.isInteger(q.n)&&q.n>0&&q.n<=model.capacity;
+  const valid=q=>q&&Number.isInteger(q.c)&&q.c>=0&&q.c<colors.length&&Number.isInteger(q.n)&&q.n>0&&q.n<=(labMode?20:model.capacity);
   for(const q of s.queue){if(!valid(q))return false;assigned[q.c]+=q.n;}
   for(const q of s.slots){if(q===null)continue;if(!valid(q))return false;assigned[q.c]+=q.n;}
   if(counts.some((n,i)=>n!==assigned[i]))return false;
@@ -172,6 +194,8 @@ function reset(){
   const min=[0,1,2].map(i=>Math.min(...model.voxels.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...model.voxels.map(v=>v[i])));
   const center=min.map((v,i)=>(v+max[i])/2);
   for(const [x,y,z,c] of model.voxels){const mesh=new THREE.Mesh(geometry,materials[c]);mesh.position.set(x-center[0],y-center[1],z-center[2]);group.add(mesh);vox.set(key(x,y,z),{x,y,z,c,mesh});}
+  // Experimental queues are prevalidated; the classic generator is unchanged.
+  if(labMode){queue=labQueue.map(q=>({...q}));}else{
   // Generate a solvable queue by peeling exposed cells in batches of one color.
   const remaining=new Map(vox);
   while(remaining.size){
@@ -181,9 +205,10 @@ function reset(){
     while(n<model.capacity){const v=[...remaining.values()].find(v=>v.c===c&&dirs.some(([a,b,d])=>!remaining.has(key(v.x+a,v.y+b,v.z+d))));if(!v)break;remaining.delete(key(v.x,v.y,v.z));n++;}
     if(!n)throw Error('Invalid voxel model');
     queue.push({c,n});
-  }
+  }}
   $('progress').max=model.voxels.length;
-  $('level-label').textContent='FASE '+String(level).padStart(2,'0');
+  $('level-label').textContent=labMode?'LAB':'FASE '+String(level).padStart(2,'0');
+  syncLabMode();
   $('next-level').hidden=true;
   const radius=Math.hypot(...max.map((v,i)=>(v-min[i]+1)/2));
   const vertical=THREE.MathUtils.degToRad(camera.fov/2), horizontal=Math.atan(Math.tan(vertical)*Math.max(.3,camera.aspect));
@@ -203,6 +228,7 @@ async function loadLevel(index){
   if(!isUnlocked(index))throw Error('Fase bloqueada.');
   saveProgress();
   closeTraining();
+  labMode=false;labConfig=null;labQueue=null;
   model=loaded;level=index;$('level-select').value=String(index);colors=model.colors;names=model.names;
   if(materials)materials.forEach(m=>m.dispose());
   materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
@@ -397,10 +423,10 @@ function hideVictory(){
 }
 function showVictory(celebrate=true){
   const action=nextAction();
-  victoryTitle.textContent=action.complete?'Jogo concluído!':level===0?'Treinamento concluído!':'Fase concluída!';
-  victoryStats.textContent=action.complete?'Parabéns! Você concluiu todas as '+(levels.length-1)+' fases.':model.name+' · '+removed+' cubos coletados';
-  victoryNext.textContent=action.label;
-  $('next-level').textContent=action.label;
+  victoryTitle.textContent=labMode?'Desafio concluído!':action.complete?'Jogo concluído!':level===0?'Treinamento concluído!':'Fase concluída!';
+  victoryStats.textContent=!labMode&&action.complete?'Parabéns! Você concluiu todas as '+(levels.length-1)+' fases.':model.name+' · '+removed+' cubos coletados';
+  victoryNext.textContent=labMode?'Voltar à campanha':action.label;
+  $('next-level').textContent=victoryNext.textContent;
   victoryPanel.setAttribute('aria-label',victoryTitle.textContent);
   victoryPanel.hidden=false;victoryPanel.style.display='flex';
   if(!celebrate||reducedMotion.matches)return;
@@ -492,7 +518,7 @@ function updateGalleryCard(card,index,preview){
   card.disabled=galleryBusy||locked;
   card.setAttribute('aria-label',galleryNames[index]+' — '+card.querySelector('.gallery-status').textContent);
   card.querySelector('progress').value=pct;
-  card.classList.toggle('current',index===level);
+  card.classList.toggle('current',!labMode&&index===level);
 }
 function showGalleryPreview(card,id){
   const art=card.querySelector('.gallery-art');
@@ -546,7 +572,7 @@ async function setFreeMode(enabled){
   galleryBusy=true;freeModeToggle.disabled=true;$('settings-free').disabled=true;refreshGalleryCards();
   $('gallery-error').textContent='';$('settings-error').textContent='';
   try{
-    if(!isUnlocked(level))await loadLevel(resumeIndex());
+    if(!labMode&&!isUnlocked(level))await loadLevel(resumeIndex());
     persistProgress();
     if(ended&&!vox.size)showVictory(false);
   }catch(e){
@@ -696,7 +722,7 @@ $('reset-confirm').onclick=async()=>{
     restoring=true;
     try{
       progress={version:1,active:levels[0],games:{},completed:[],freeMode:false};
-      closeTraining();model=loaded;level=0;$('level-select').value='0';colors=model.colors;names=model.names;
+      closeTraining();labMode=false;labConfig=null;labQueue=null;model=loaded;level=0;$('level-select').value='0';colors=model.colors;names=model.names;
       if(materials)materials.forEach(m=>m.dispose());
       materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
       reset();
@@ -706,6 +732,78 @@ $('reset-confirm').onclick=async()=>{
   }catch(e){$('reset-error').textContent=e.message;}
   finally{settingsBusy=false;$('reset-confirm').disabled=false;$('reset-cancel').disabled=false;}
 };
+// Laboratory shares the renderer and collection engine, not campaign state.
+const labDialog=$('lab-dialog');
+function selectedLab(){
+  const raw=$('lab-seed').value.trim();
+  const config={profile:$('lab-profile').value,seed:raw===''?NaN:Number(raw)};
+  if(!validLabConfig(config))throw Error('Informe uma seed inteira de 0 a 4294967295.');
+  return config;
+}
+function syncLabDialog(){
+  let config;
+  try{config=selectedLab();}catch{}
+  const s=config&&labStore.games[labId(config)];
+  $('lab-continue').disabled=labBusy||!s;
+  $('lab-start').disabled=labBusy||!config;
+  $('lab-random').disabled=labBusy;
+  $('lab-profile').disabled=labBusy;$('lab-seed').disabled=labBusy;
+  $('lab-close').disabled=labBusy;
+  $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*(951-s.remaining.length)/951)+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
+}
+function openLab(){
+  if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
+  saveProgress();
+  const config=labMode?labConfig:validLabConfig(labStore.active)?labStore.active:{profile:'normal',seed:1};
+  $('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
+  $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
+}
+async function loadLab(config,resume=true){
+  if(!validLabConfig(config))throw Error('Configuração inválida.');
+  const request=++loadRequest;
+  saveProgress();
+  const response=await fetch(new URL('./models/heart.json',import.meta.url),{cache:'no-cache'});
+  if(!response.ok)throw Error('Modelo experimental indisponível.');
+  const loaded=await response.json();
+  const generated=generateVariableQueue(loaded,config);
+  const validation=validateQueue(loaded,generated);
+  if(!validation.ok)throw Error('Fila experimental sem solução: '+validation.reason);
+  if(request!==loadRequest)throw Error('Carregamento interrompido.');
+  saveProgress();
+  closeTraining();
+  labMode=true;labConfig={...config};labQueue=generated;
+  // level stays a valid campaign index, but all experimental writes are routed separately.
+  model={...loaded,name:'Coração — Experimental'};level=1;
+  colors=model.colors;names=model.names;
+  if(materials)materials.forEach(m=>m.dispose());
+  materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
+  const snapshot=resume?labStore.games[labId(config)]:null;
+  restoring=true;
+  try{reset();if(snapshot&&!restoreProgress(snapshot))say('Save experimental incompatível — desafio reiniciado.');}
+  finally{restoring=false;}
+  saveProgress();
+}
+async function launchLab(resume){
+  if(labBusy)return;
+  $('lab-error').textContent='';
+  try{
+    const config=selectedLab();
+    if(!resume&&labStore.games[labId(config)]&&!window.confirm('Reiniciar este desafio experimental? O progresso desta combinação será substituído.'))return;
+    labBusy=true;syncLabDialog();
+    await loadLab(config,resume);
+    labDialog.close();if(gallery.open)gallery.close();
+  }catch(e){$('lab-error').textContent=e.message;}
+  finally{labBusy=false;syncLabDialog();}
+}
+$('lab-open').onclick=openLab;
+$('lab-gallery-open').onclick=openLab;
+$('lab-close').onclick=()=>{if(!labBusy)labDialog.close();};
+labDialog.addEventListener('cancel',e=>{if(labBusy)e.preventDefault();});
+$('lab-profile').onchange=syncLabDialog;$('lab-seed').oninput=syncLabDialog;
+$('lab-random').onclick=()=>{const n=new Uint32Array(1);crypto.getRandomValues(n);$('lab-seed').value=String(n[0]);syncLabDialog();};
+$('lab-start').onclick=()=>launchLab(false);
+$('lab-continue').onclick=()=>launchLab(true);
+$('lab-return').onclick=goNext;
 applySettings();persistSettings();
 new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
-$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=goNext;$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&!settingsDialog.open&&!resetDialog.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+$('restart').onclick=()=>{if(model){closeTraining();reset();if(level===0)startTutorial();}};$('next-level').onclick=goNext;$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===1)throw e;await loadLevel(1)});renderer.setAnimationLoop(t=>{if(!gallery.open&&!settingsDialog.open&&!resetDialog.open&&!labDialog.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
