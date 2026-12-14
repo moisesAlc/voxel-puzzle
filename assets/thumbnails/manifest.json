@@ -1,4 +1,9 @@
 {
+  "training": {
+    "total": 26,
+    "signature": "2997d16e",
+    "file": "training.webp"
+  },
   "heart": {
     "total": 951,
     "signature": "ad3bf2e3",
