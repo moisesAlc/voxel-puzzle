@@ -184,7 +184,7 @@ async function loadLevel(index){
   saveProgress();
 }
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
-function ui(){ saveProgress(); $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null);b.onclick=()=>{slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui()};return b}));}
+function ui(){ saveProgress(); $('score').textContent='Coletados: '+removed;$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});$('queue').replaceChildren(...queue.slice(0,8).map((q,i)=>{let b=document.createElement('button');b.style.background=colors[q.c];b.textContent=q.n;b.setAttribute('aria-label',names[q.c]+' '+q.n);b.disabled=i>=4||ended||!slots.includes(null);b.onclick=()=>{slots[slots.indexOf(null)]={...queue.splice(i,1)[0],pending:0};ui();tutorialOnCollector()};return b}));if(tutorialStep===1)showTutorialStep();}
 // Randomized voxel collection SFX, independent of background music.
 const POP_VOLUME = 0.18;
 // GF-08: subtle random pitch variation, independent of background music.
@@ -377,7 +377,7 @@ function showVictory(celebrate=true){
   }
 }
 function finishGame(){
-  if(!vox.size&&!flights.length&&!ended){ended=true;recordVictory();say('Você venceu!');$('next-level').hidden=false;ui();showVictory();}
+  if(!vox.size&&!flights.length&&!ended){if(tutorialStep>=0)endTutorial();ended=true;recordVictory();say('Você venceu!');$('next-level').hidden=false;ui();showVictory();}
 }
 function animateFlights(now){
   let changed=false,completedCollector=false;const impacted=new Set();
@@ -415,7 +415,7 @@ function animateFlights(now){
     }
   }
   flights=flights.filter(f=>!f.done);
-  if(changed){ui();for(const slot of impacted)pulseCollector(slot);vibrateGame(completedCollector);}
+  if(changed){ui();tutorialOnArrival();for(const slot of impacted)pulseCollector(slot);vibrateGame(completedCollector);}
   finishGame();
 }
 function tick(){
@@ -485,6 +485,7 @@ function updateGalleryCard(card,index,preview){
 }
 async function openGallery(){
   if(gallery.open)return;
+  if(tutorialStep>=0)endTutorial();
   freeModeToggle.checked=progress.freeMode;
   saveProgress();const generation=++galleryGeneration;
   galleryGrid.replaceChildren();
@@ -538,5 +539,69 @@ galleryOpen.onclick=openGallery;
 $('gallery-close').onclick=()=>{if(!galleryBusy)gallery.close();};
 gallery.addEventListener('cancel',e=>{if(galleryBusy)e.preventDefault();});
 gallery.addEventListener('close',()=>{galleryGeneration++;galleryOpen.focus();});
+// UX-04: contextual, non-modal tutorial; never resets or blocks a saved game.
+const TUTORIAL_KEY='voxel-puzzle-tutorial-v1';
+const tutorial=$('tutorial-panel');
+let tutorialStep=-1,tutorialBaseline=0,tutorialRotated=false,tutorialPicked=false,tutorialSeen=false;
+try{tutorialSeen=localStorage.getItem(TUTORIAL_KEY)==='done'}catch{}
+const tutorialSteps=[
+  {target:'scene',title:'Gire o modelo',body:'Arraste o objeto para observar outros lados ou toque em Girar. Procure as cores expostas.'},
+  {target:'queue',title:'Escolha um coletor',body:'Toque em um dos quatro coletores disponíveis. Escolha uma cor que esteja visível no objeto.'},
+  {target:'slots',title:'Veja os cubos voarem',body:'Os cubos expostos da mesma cor são coletados automaticamente. O número diminui quando chegam ao coletor.'},
+  {target:'slots',title:'Use os cinco espaços com cuidado',body:'Cada coletor ocupa um espaço até terminar. Se todos estiverem ocupados e nenhuma cor puder ser coletada, você perde.'},
+  {target:'hint',title:'Planeje sua próxima jogada',body:'Use Dica para encontrar uma cor exposta. Remova todos os cubos para vencer e desbloquear a próxima fase.'}
+];
+function clearTutorialHighlight(){document.querySelectorAll('.tutorial-highlight').forEach(el=>el.classList.remove('tutorial-highlight'));}
+function showTutorialStep(){
+  clearTutorialHighlight();
+  if(tutorialStep<0)return;
+  const step=tutorialSteps[tutorialStep];
+  tutorial.hidden=false;
+  $('tutorial-count').textContent='Tutorial · '+(tutorialStep+1)+' de '+tutorialSteps.length;
+  $('tutorial-title').textContent=step.title;
+  $('tutorial-text').textContent=step.body;
+  $('tutorial-next').textContent=tutorialStep===tutorialSteps.length-1?'Concluir':'Avançar';
+  $('tutorial-back').disabled=tutorialStep===0;
+  $(step.target).classList.add('tutorial-highlight');
+  if(tutorialStep===0)$('rotate').classList.add('tutorial-highlight');
+  if(tutorialStep===1){
+    const candidate=[...$('queue').children].find(b=>!b.disabled);
+    if(candidate)candidate.classList.add('tutorial-highlight');
+  }
+}
+function endTutorial(){
+  tutorialStep=-1;tutorial.hidden=true;clearTutorialHighlight();tutorialSeen=true;
+  try{localStorage.setItem(TUTORIAL_KEY,'done')}catch{}
+}
+function startTutorial(){
+  if(!model)return;
+  tutorialStep=0;tutorialBaseline=removed;tutorialRotated=false;tutorialPicked=false;
+  showTutorialStep();
+}
+function advanceTutorial(){
+  if(tutorialStep<0)return;
+  if(tutorialStep===tutorialSteps.length-1){endTutorial();return;}
+  tutorialStep++;
+  if(tutorialStep===2)tutorialBaseline=removed;
+  showTutorialStep();
+}
+function tutorialOnRotation(){
+  if(tutorialStep!==0)return;
+  tutorialRotated=true;advanceTutorial();
+}
+function tutorialOnCollector(){
+  if(tutorialStep!==1)return;
+  tutorialPicked=true;advanceTutorial();
+}
+function tutorialOnArrival(){
+  if(tutorialStep===2&&removed>tutorialBaseline)advanceTutorial();
+}
+$('tutorial-open').onclick=startTutorial;
+$('tutorial-skip').onclick=endTutorial;
+$('tutorial-next').onclick=advanceTutorial;
+$('tutorial-back').onclick=()=>{if(tutorialStep>0){tutorialStep--;if(tutorialStep===2)tutorialBaseline=removed;showTutorialStep();}};
+let tutorialCameraStart=null;
+controls.addEventListener('start',()=>{tutorialCameraStart=tutorialStep===0?camera.position.clone():null;});
+controls.addEventListener('end',()=>{if(tutorialCameraStart&&tutorialCameraStart.distanceTo(camera.position)>.05)tutorialOnRotation();tutorialCameraStart=null;});
 new ResizeObserver(()=>{let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}).observe(host);
-$('restart').onclick=()=>{if(model)reset()};$('next-level').onclick=()=>loadLevel((level+1)%levels.length).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===0)throw e;await loadLevel(0)});renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
+$('restart').onclick=()=>{if(model)reset()};$('next-level').onclick=()=>loadLevel((level+1)%levels.length).catch(e=>say(e.message));$('level-select').onchange=e=>loadLevel(Number(e.target.value)).catch(err=>say(err.message));$('rotate').onclick=()=>{let p=camera.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/4);camera.position.copy(p);controls.update();tutorialOnRotation()};$('hint').onclick=()=>{let choices=queue.slice(0,4).map(q=>({c:q.c,n:[...vox.values()].filter(v=>v.c===q.c&&exposed(v)).length})).sort((a,b)=>b.n-a.n);say(choices[0]?.n?'Experimente '+names[choices[0].c]:'Nenhuma cor disponível está exposta.')};await loadLevel(resumeIndex()).catch(async e=>{say(e.message);if(resumeIndex()===0)throw e;await loadLevel(0)});if(!tutorialSeen&&!ended)startTutorial();renderer.setAnimationLoop(t=>{if(!gallery.open&&t-last>100){last=t;tick()}animateFlights(t);animateParticles(t);controls.update();renderer.render(scene,camera)});
