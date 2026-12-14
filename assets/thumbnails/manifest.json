@@ -1,0 +1,52 @@
+{
+  "heart": {
+    "total": 951,
+    "signature": "ad3bf2e3",
+    "file": "heart.webp"
+  },
+  "croissant": {
+    "total": 889,
+    "signature": "32877bd3",
+    "file": "croissant.webp"
+  },
+  "apple": {
+    "total": 679,
+    "signature": "8cd1cf4",
+    "file": "apple.webp"
+  },
+  "strawberry": {
+    "total": 693,
+    "signature": "5b9a3195",
+    "file": "strawberry.webp"
+  },
+  "watermelon": {
+    "total": 740,
+    "signature": "bbc8542a",
+    "file": "watermelon.webp"
+  },
+  "mushroom": {
+    "total": 637,
+    "signature": "69a52aa5",
+    "file": "mushroom.webp"
+  },
+  "cake": {
+    "total": 695,
+    "signature": "61299edd",
+    "file": "cake.webp"
+  },
+  "burger": {
+    "total": 834,
+    "signature": "2422f1e9",
+    "file": "burger.webp"
+  },
+  "duck": {
+    "total": 618,
+    "signature": "cb54bcad",
+    "file": "duck.webp"
+  },
+  "bear": {
+    "total": 726,
+    "signature": "5d6b28e2",
+    "file": "bear.webp"
+  }
+}
