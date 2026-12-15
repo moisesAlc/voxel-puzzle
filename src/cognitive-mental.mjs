@@ -108,7 +108,7 @@ export function planMental(o,memory,{horizon=0,maxNodes=4096,random=()=>.5}={}){
  const top=candidates[0],ties=top?candidates.filter(x=>x.score===top.score&&x.key===top.key):[];
  return {choice:ties.length?ties[Math.min(ties.length-1,Math.floor(random()*ties.length))].i:null,candidates,nodes,hits,cuts,revealed,frontier:worlds[1].cells.length,ambiguous:ties.length>1};
 }
-export function mentalAgent(horizon,{seed=1,maxNodes=4096}={}){
+export function mentalAgent(horizon,{seed=1,maxNodes=4096,onDecision=null}={}){
  let r=seed>>>0;const random=()=>{r=(Math.imul(r,1664525)+1013904223)>>>0;return r/4294967296;};
  const memory=spatialMemory();let remaining=-1,signature='',visited=new Set();
  const stats={decisions:0,nodes:0,cacheHits:0,cuts:0,rotations:0,planningCalls:0,ambiguous:0,frontierTotal:0,hypotheticalReveals:0,scenarioDisagreement:0};
@@ -122,6 +122,7 @@ export function mentalAgent(horizon,{seed=1,maxNodes=4096}={}){
   for(let d=1;d<o.cameraCount;d++){const i=(o.camera+d)%o.cameraCount;if(!visited.has(i)){stats.rotations++;return {type:'rotate',camera:i};}}
   if(!o.legalStacks.length)return null;
   const p=planMental(o,m,{horizon,maxNodes,random});stats.planningCalls++;stats.nodes+=p.nodes;stats.cacheHits+=p.hits;stats.cuts+=p.cuts;stats.ambiguous+=Number(p.ambiguous);stats.frontierTotal+=p.frontier;stats.hypotheticalReveals+=p.revealed;stats.scenarioDisagreement+=Number(p.candidates.some(c=>c.spread>0));
+  onDecision?.(structuredClone({observation:o,known:[...m.known],historical:[...m.historical],possiblyRemoved:[...m.possiblyRemoved],frontier:inferFrontier(m),worlds:hypotheses(o,m),plan:p}));
   if(p.choice===null)return null;stats.decisions++;return {type:'select',stack:p.choice};
  };policy.stats=()=>({...stats});return policy;
 }

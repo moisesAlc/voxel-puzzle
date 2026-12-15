@@ -45,7 +45,7 @@ export function planRecoverable(o,{horizon=0,seen=[],maxNodes=4096,random=()=>.5
  const choice=ties.length?ties[Math.min(ties.length-1,Math.floor(random()*ties.length))].i:null;
  return {choice,candidates,nodes,hits,cuts,unseen,tieCount:ties.length};
 }
-export function recoverableAgent(horizon,{seed=1,maxNodes=4096}={}){
+export function recoverableAgent(horizon,{seed=1,maxNodes=4096,onDecision=null}={}){
  let state=seed>>>0;const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
  let remaining=-1,signature='',seen=new Map(),visited=new Set();
  const stats={decisions:0,nodes:0,cacheHits:0,cuts:0,rotations:0,planningCalls:0,ambiguous:0,unknownDecisions:0,fullRisk:0};
@@ -64,6 +64,7 @@ export function recoverableAgent(horizon,{seed=1,maxNodes=4096}={}){
   if(!o.legalStacks.length)return scan();
   const r=planRecoverable(o,{horizon,seen:[...seen.values()],maxNodes,random});
   stats.planningCalls++;stats.nodes+=r.nodes;stats.cacheHits+=r.hits;stats.cuts+=r.cuts;stats.ambiguous+=Number(r.tieCount>1);stats.unknownDecisions+=Number(r.unseen>0);
+  onDecision?.(structuredClone({observation:o,seen:[...seen.values()],plan:r}));
   if(r.choice===null)return scan();
   stats.fullRisk+=Number(r.candidates.find(c=>c.i===r.choice).saturated);stats.decisions++;
   return {type:'select',stack:r.choice};

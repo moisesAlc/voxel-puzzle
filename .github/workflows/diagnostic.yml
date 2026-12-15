@@ -1,0 +1,27 @@
+name: Causal diagnosis GP-13.9.2a
+on:
+  push:
+    branches: [main]
+    paths: ['src/cognitive-diagnostic.mjs','tests/diagnostic-*','.github/workflows/diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [reference,original,recoverable,mental]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/diagnostic-agents.test.mjs
+      - run: node tests/diagnostic-run.mjs ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-${{ matrix.group }}
+          path: diagnostic-results/

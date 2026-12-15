@@ -32,7 +32,7 @@ export function planPreview(o,{horizon=0,seen=[],maxNodes=4096}={}){
  return {choice:candidates[0]?.i??null,candidates,nodes,hits,cut};
 }
 export const COGNITIVE=Object.freeze(['impulsive','conservative','economic','explorer','causal','h0','h1','h2','h3','h4','h5']);
-export function cognitiveAgent(kind,{maxNodes=4096}={}){
+export function cognitiveAgent(kind,{maxNodes=4096,onDecision=null}={}){
  if(!COGNITIVE.includes(kind))throw Error('Unknown cognitive agent');
  let remaining=-1,signature='',seen=new Map(),visited=new Set();
  const stats={decisions:0,nodes:0,cacheHits:0,cuts:0,rotations:0,planningCalls:0};
@@ -51,7 +51,7 @@ export function cognitiveAgent(kind,{maxNodes=4096}={}){
   if(kind==='explorer'||!positive.length){const r=scan();if(r)return r;}
   let i;
   if(/^h[0-5]$/.test(kind)){
-   const r=planPreview(o,{horizon:Number(kind[1]),seen:[...seen.values()],maxNodes});stats.planningCalls++;stats.nodes+=r.nodes;stats.cacheHits+=r.hits;stats.cuts+=Number(r.cut);i=r.choice;
+   const r=planPreview(o,{horizon:Number(kind[1]),seen:[...seen.values()],maxNodes});stats.planningCalls++;stats.nodes+=r.nodes;stats.cacheHits+=r.hits;stats.cuts+=Number(r.cut);i=r.choice;onDecision?.(structuredClone({observation:o,seen:[...seen.values()].flat(),plan:r}));
   }else{
    const next=a=>a.x.stacks[a.i][0],score=a=>{
     if(kind==='impulsive')return Number(a.available>0)*100-a.i;
