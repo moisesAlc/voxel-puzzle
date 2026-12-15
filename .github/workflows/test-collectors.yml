@@ -20,3 +20,4 @@ jobs:
       - run: node --test tests/*.test.mjs
       - run: node tests/visibility-benchmark.mjs
       - run: node tests/strategic-report.mjs
+      - run: node tests/agents-smoke.mjs
