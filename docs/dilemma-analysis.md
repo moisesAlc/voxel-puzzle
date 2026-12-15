@@ -1,0 +1,2 @@
+# GP-13.8.4.5c
+P01 retired from Lab selection after human rejection; retained as internal negative control. Recovery witness reorders first selection and replays real simulator. Optimistic relaxation allows any exposed voxel of any active color, any order, instant arrivals, unrestricted cameras; exhaustive failure proves impossibility within that superset, budget cut is unknown, relaxed win is not actual win. This is privileged offline analysis, not a player policy. No P02 or measured planning depth yet. Campaign and heart unchanged.

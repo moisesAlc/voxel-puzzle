@@ -867,7 +867,7 @@ function openLab(){
   if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
   saveProgress();
   const active=labMode?labConfig:labStore.active;
-  const config=validLabConfig(active)&&(active.model!=='cube'||active.generator==='micro')?active:{model:'cube',generator:'micro',mechanic:'spatial-stacks',profile:'normal',seed:1};
+  const config=validLabConfig(active)&&active.model!=='cube'?active:{model:'heart',mechanic:'spatial-stacks',profile:'normal',seed:1};
   $('lab-slots').value=String(config.activeSlots??4);$('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'micro';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }

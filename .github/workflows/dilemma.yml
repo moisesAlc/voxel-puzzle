@@ -1,0 +1,23 @@
+name: Dilemma recovery GP-13.8.4.5c
+on:
+  push:
+    branches: [main]
+    paths: ['src/dilemma-analysis.mjs','tests/dilemma-*','.github/workflows/dilemma.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/dilemma-analysis.test.mjs
+      - run: node tests/dilemma-report.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p01-recovery
+          path: dilemma-results/
