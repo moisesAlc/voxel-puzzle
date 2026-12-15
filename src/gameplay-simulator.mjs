@@ -7,8 +7,9 @@ import {assessProgress,PROGRESS} from './spatial-progress.mjs';
 import {orbitCameras,verifySpatialWitness} from './spatial-solvability.mjs';
 const copy=x=>structuredClone(x);
 const terminal=new Set(['won','blocked','invalid','budget-exhausted','policy-stopped']);
-export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect:.8}),minSamples=3,maxActions=10000,initialCamera=0}={}){
+export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect:.8}),minSamples=3,maxActions=10000,initialCamera=0,activeSlots=SLOT_COUNT}={}){
  if(!Array.isArray(cameras)||!cameras.length||!Number.isInteger(initialCamera)||initialCamera<0||initialCamera>=cameras.length||!Number.isSafeInteger(maxActions)||maxActions<1)throw Error('Invalid simulation settings');
+ if(!Number.isInteger(activeSlots)||activeSlots<2||activeSlots>SLOT_COUNT)throw Error('Invalid active slot limit');
  const specs=copy(cameras),views=specs.map(createView);
  let grid=createVoxelGrid(model.voxels),columns=copy(stacks),slots=Array(SLOT_COUNT).fill(null),camera=initialCamera;
  const initial=grid.size;
@@ -18,23 +19,25 @@ export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect
  function refresh(){
    progress=assessProgress(grid,slots,columns,views[camera],{minSamples});
    if([PROGRESS.WON,PROGRESS.BLOCKED,PROGRESS.INVALID].includes(progress.status))status=progress.status;
+   else if(activeSlots<SLOT_COUNT&&slots.slice(0,activeSlots).every(s=>s?.n>0)&&!slots.some(s=>s?.pending>0)&&progress.states.slice(0,activeSlots).every(s=>s==='waiting-exposure')){status='blocked';progress={...progress,reason:'All enabled slots occupied; no active color has an exposed voxel'};}
    else if(counters.actions>=maxActions)status='budget-exhausted';
  }
  refresh();
  function summary(){
-   return {...counters,remaining:grid.size,meanOccupied:counters.actions?counters.occupiedSum/counters.actions:0,meanWaitingRotation:counters.actions?counters.waitingRotationSum/counters.actions:0,meanWaitingExposure:counters.actions?counters.waitingExposureSum/counters.actions:0,collectionFraction:(initial-grid.size)/initial,status,reason:status==='budget-exhausted'?'Action budget exhausted':status==='policy-stopped'?'Policy stopped':progress.reason};
+   return {...counters,activeSlots,playerActions:counters.selections+counters.rotations,meanOccupancyFraction:counters.actions?counters.occupiedSum/(counters.actions*activeSlots):0,remaining:grid.size,meanOccupied:counters.actions?counters.occupiedSum/counters.actions:0,meanWaitingRotation:counters.actions?counters.waitingRotationSum/counters.actions:0,meanWaitingExposure:counters.actions?counters.waitingExposureSum/counters.actions:0,collectionFraction:(initial-grid.size)/initial,status,reason:status==='budget-exhausted'?'Action budget exhausted':status==='policy-stopped'?'Policy stopped':progress.reason};
  }
  // Policy observation: only current visible voxels, three previews per pile,
  // active slots, current camera and camera count; no hidden geometry or proof.
  // Progress status can contain engine-derived exposure information, equivalent
  // to the existing collector-state indicators, not hidden positions/colors.
  function observe(){
-   return copy({status,camera,cameraCount:views.length,slots,stacks:visibleStacks(columns),states:progress.states,remaining:grid.size,visible:visibleVoxels(grid,views[camera],{minSamples}).map(({voxel:v})=>({id:cellKey(v.x,v.y,v.z),c:v.c})),legalStacks:slots.includes(null)?columns.flatMap((s,i)=>s.length?[i]:[]):[]});
+   return copy({status,camera,cameraCount:views.length,activeSlots,slots:slots.slice(0,activeSlots),stacks:visibleStacks(columns),states:progress.states.slice(0,activeSlots),remaining:grid.size,visible:visibleVoxels(grid,views[camera],{minSamples}).map(({voxel:v})=>({id:cellKey(v.x,v.y,v.z),c:v.c})),legalStacks:slots.slice(0,activeSlots).includes(null)?columns.flatMap((s,i)=>s.length?[i]:[]):[]});
  }
  function step(action){
    if(terminal.has(status))return {ok:false,reason:'Terminal simulation',status};
    let launches=[];
    if(action?.type==='select'){
+     if(!slots.slice(0,activeSlots).includes(null))return {ok:false,reason:'No free slot',status};
      const r=selectTop(columns,slots,action.stack);
      if(!r.ok)return {ok:false,reason:r.reason,status};
      columns=r.stacks;slots=r.slots;counters.selections++;
@@ -80,10 +83,10 @@ export function simulateGame(model,stacks,policy,options={}){
 }
 // The reference agent alone may use the certificate. Each collection must
 // match the recorded voxel AND slot; replay through actual simulation steps.
-export function replayCertificate(model,stacks,certificate){
+export function replayCertificate(model,stacks,certificate,{activeSlots=SLOT_COUNT}={}){
  const proof=verifySpatialWitness(model,stacks,certificate);
  if(!proof.ok)return {ok:false,reason:proof.reason};
- const sim=createSimulator(model,stacks,{cameras:certificate.cameras,minSamples:certificate.minSamples,maxActions:certificate.actions.length*2+1});
+ const sim=createSimulator(model,stacks,{cameras:certificate.cameras,minSamples:certificate.minSamples,maxActions:certificate.actions.length*2+1,activeSlots});
  let camera=0;
  for(const a of certificate.actions){
    if(a.type==='select'){

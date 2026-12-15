@@ -87,7 +87,7 @@ export function createAgent(kind,{seed=1}={}){
 }
 export function runAgent(kind,model,stacks,{seed=1,certificate,...options}={}){
  if(kind==='reference'){
-  const r=replayCertificate(model,stacks,certificate);
+  const r=replayCertificate(model,stacks,certificate,{activeSlots:options.activeSlots});
   if(!r.ok)return {agent:kind,status:'invalid',reason:r.reason};
   return {agent:kind,...r.metrics,history:r.history};
  }
