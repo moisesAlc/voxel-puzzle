@@ -1,0 +1,2 @@
+# GP-13.8.4.6
+F01 retains P02. F02–F06 are experimental fixtures targeting distinct scarcity, capacity, cross-pile, region and combined mechanisms. They are not certified strategic dilemmas: only real winning replay is an admission gate, recovery and agent reports are diagnostic. Some piles are empty, some fixtures may be too easy. Fixed geometry, seed rotates colors. N1–N4 retained internally; heart preserved. No browser validation.
