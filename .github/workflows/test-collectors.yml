@@ -19,3 +19,4 @@ jobs:
       - run: node --input-type=module --check < game.js
       - run: node --test tests/*.test.mjs
       - run: node tests/visibility-benchmark.mjs
+      - run: node tests/strategic-report.mjs
