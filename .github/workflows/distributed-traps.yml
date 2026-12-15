@@ -1,0 +1,49 @@
+name: Distributed traps GP-13.8.4.4
+on:
+  push:
+    branches: [main]
+    paths: ['src/distributed-stacks.mjs','tests/distributed-*','.github/workflows/distributed-traps.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  seed:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/distributed-run.mjs ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seed-${{ matrix.seed }}
+          path: distributed-results/
+  aggregate:
+    needs: seed
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: seed-*
+          path: inputs
+      - run: node tests/distributed-summary.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gp13-8-4-4-summary
+          path: distributed-summary/
+      - if: always()
+        run: cat distributed-summary/report.md >> "$GITHUB_STEP_SUMMARY"
