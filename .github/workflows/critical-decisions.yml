@@ -1,0 +1,31 @@
+name: Critical decisions GP-13.8.4
+on:
+  push:
+    branches: [main]
+    paths: ['src/critical-decisions.mjs','tests/critical-decisions*','.github/workflows/critical-decisions.yml']
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Comma-separated uint32 seeds
+        default: '1,2,3'
+        required: true
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/critical-decisions-run.mjs
+        env:
+          BENCH_SEEDS: ${{ inputs.seeds || '1,2,3' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gp13-8-4-results
+          path: decision-results/
+      - run: cat decision-results/report.md >> "$GITHUB_STEP_SUMMARY"
