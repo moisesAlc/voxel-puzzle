@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spatialMemory,inferFrontier,hypotheses,planMental,mentalAgent} from '../src/cognitive-mental.mjs';
+import {permutations,permuteObservation} from '../src/cognitive-calibration.mjs';
+const obs={status:'playing',camera:0,cameraCount:1,remaining:3,activeSlots:4,slots:[null,null,null,null],states:[],stacks:[[{c:0,n:2}],[{c:1,n:1}],[],[]],visible:[{id:'-1,0,0',c:0},{id:'1,0,0',c:0}],legalStacks:[0,1]};
+test('memory preserves historical facts but resets current knowledge after removal',()=>{const m=spatialMemory();m.update(obs);const x=m.update({...obs,remaining:2,visible:[obs.visible[1]]});assert.equal(x.known.size,1);assert.equal(x.historical.size,2);assert.ok(x.possiblyRemoved.has('-1,0,0'));});
+test('frontier is bounded, not treated as known; no-reveal scenario retained',()=>{const m=spatialMemory().update(obs);assert.deepEqual(inferFrontier(m).map(x=>x.id),['0,0,0']);const w=hypotheses(obs,m);assert.equal(w[0].cells.length,0);assert.equal(w[1].cells[0].c,1);assert.equal(m.known.size,2);assert.ok(w.every(x=>x.cells.length<=1));});
+test('hypothetical exposure changes forecast only after removal',()=>{const m=spatialMemory().update(obs),p=planMental(obs,m);assert.ok(p.candidates.find(x=>x.i===0).scenarios.some(s=>s.revealed===1));assert.ok(p.candidates.find(x=>x.i===1).scenarios.every(s=>s.revealed===0));});
+test('budget and permutation invariance for distinct previews',()=>{const m=spatialMemory().update(obs);for(let h=0;h<=5;h++){const a=planMental(obs,m,{horizon:h,maxNodes:12});assert.ok(a.nodes<=12);for(const p of permutations([0,1,2,3]))assert.equal(p[planMental(permuteObservation(obs,p),m,{horizon:h,maxNodes:12}).choice],a.choice);}});
+test('hidden metadata cannot change policy',()=>{for(let h=0;h<=5;h++)assert.deepEqual(mentalAgent(h)({...obs,hidden:{secret:1}}),mentalAgent(h)({...obs,hidden:{secret:2}}));});
