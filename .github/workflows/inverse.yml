@@ -1,0 +1,80 @@
+name: Inverse deadlocks GP-13.8.4.4.2
+on:
+  push:
+    branches: [main]
+    paths: ['src/inverse-stacks.mjs','tests/inverse-*','.github/workflows/inverse.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/inverse-stacks.test.mjs
+  certify:
+    needs: fixture
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/inverse-certify.mjs ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inverse-cert-${{ matrix.seed }}
+          path: inverse-cert/
+  benchmark:
+    needs: certify
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: inverse-cert-${{ matrix.seed }}
+          path: cert-input
+      - run: node tests/inverse-run.mjs ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inverse-seed-${{ matrix.seed }}
+          path: inverse-results/
+  aggregate:
+    needs: benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: inverse-seed-*
+          path: inputs
+      - run: node tests/inverse-summary.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gp13-8-4-4-2-summary
+          path: summary/
+      - run: cat summary/report.md >> "$GITHUB_STEP_SUMMARY"
