@@ -1,0 +1,27 @@
+name: Cognitive calibration GP-13.9.1
+on:
+  push:
+    branches: [main]
+    paths: ['src/cognitive-calibration.mjs','tests/calibration-*','.github/workflows/calibration.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calibrate:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [controls, h01, h23, h45]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/calibration.test.mjs
+      - run: node tests/calibration-run.mjs ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calibration-${{ matrix.group }}
+          path: calibration-results/
