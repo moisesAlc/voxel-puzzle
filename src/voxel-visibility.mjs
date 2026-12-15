@@ -65,7 +65,7 @@ export function projectPoint(view,p){
 const offsets=[-.3,0,.3];
 // 3 of 9 samples on any one face by default. This is sampled visibility,
 // not an exact measure of projected area. Early exit is optional for boolean queries.
-export function voxelVisibility(grid,voxel,view,{minSamples=3,earlyExit=false}={}){
+export function voxelVisibility(grid,voxel,view,{minSamples=3,earlyExit=false,onRay=null}={}){
   if(!Number.isInteger(minSamples)||minSamples<1||minSamples>9)throw Error('Invalid sample threshold');
   const p=[voxel.x,voxel.y,voxel.z],id=key(p);
   if(!grid.has(id))return {visible:false,maxSamples:0,faces:[]};
@@ -82,6 +82,7 @@ export function voxelVisibility(grid,voxel,view,{minSamples=3,earlyExit=false}={
         tested++;
         const projection=projectPoint(view,point);
         if(!projection?.inFrame)continue;
+        onRay?.();
         const hit=firstVoxelOnRay(grid,view.position,sub(point,mul(normal,1e-6)));
         if(hit&&cellKey(hit.x,hit.y,hit.z)===id)visible++;
         if(earlyExit&&visible>=minSamples)return {visible:true,maxSamples:Math.max(maxSamples,visible),faces:[...results,{normal:[...normal],visible,tested}],partial:true};
