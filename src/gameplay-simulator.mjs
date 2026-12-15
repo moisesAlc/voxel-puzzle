@@ -17,6 +17,7 @@ export function restoreFullSnapshot(snapshot,{cacheEnabled=true}={}){
 const terminal=new Set(['won','blocked','invalid','budget-exhausted','policy-stopped']);
 export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect:.8}),minSamples=3,maxActions=10000,initialCamera=0,activeSlots=SLOT_COUNT,cacheEnabled=false}={},restored=null){
  if(restored&&!trustedSnapshots.has(restored))throw Error('Untrusted full snapshot');
+ if(restored&&JSON.stringify({cameras,minSamples,maxActions,initialCamera,activeSlots})!==JSON.stringify(restored.options))throw Error('Snapshot settings mismatch');
  if(!Array.isArray(cameras)||!cameras.length||!Number.isInteger(initialCamera)||initialCamera<0||initialCamera>=cameras.length||!Number.isSafeInteger(maxActions)||maxActions<1)throw Error('Invalid simulation settings');
  if(!Number.isInteger(activeSlots)||activeSlots<2||activeSlots>SLOT_COUNT)throw Error('Invalid active slot limit');
  const specs=copy(cameras),views=specs.map(createView);
@@ -42,8 +43,12 @@ export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect
  // active slots, current camera and camera count; no hidden geometry or proof.
  // Progress status can contain engine-derived exposure information, equivalent
  // to the existing collector-state indicators, not hidden positions/colors.
- function visible(){
+ // GP-13.8.4.2-hotfix.1: synchronize before both reading and exporting cache.
+ function synchronizeVisibilityCache(){
    if(visibleGrid!==grid){visibleCache.clear();visibleGrid=grid;}
+ }
+ function visible(){
+   synchronizeVisibilityCache();
    if(cacheEnabled&&visibleCache.has(camera)){cacheCounters.observationHits++;return visibleCache.get(camera);}
    cacheCounters.observationMisses++;
    const result=visibleVoxels(grid,views[camera],{minSamples}).map(({voxel:v})=>({id:cellKey(v.x,v.y,v.z),c:v.c}));
@@ -67,6 +72,9 @@ export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect
    }else if(action?.type==='tick'){
      const r=spatialCollectionStep(grid,slots,views[camera],{minSamples,perSlot:1});
      grid=r.grid;slots=r.slots;launches=r.launches;
+     // Collection returns a new Map. Invalidate immediately, even when the
+     // next operation is snapshot/fork rather than observe.
+     synchronizeVisibilityCache();
      // Instant arrivals are the headless abstraction. Same capacity and slot
      // semantics as GP-12.5, but no real-time flight overlap.
      for(const a of launches){
@@ -89,6 +97,7 @@ export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect
  }
  function stop(){if(!terminal.has(status))status='policy-stopped';return summary();}
  function snapshot(){
+   synchronizeVisibilityCache();
    const s=freeze(copy({version:2,options:{cameras:specs,minSamples,maxActions,initialCamera,activeSlots},voxels:[...grid.values()].map(v=>[v.x,v.y,v.z,v.c]),columns,slots,camera,initial,status,progress,counters,history:log,rotationPending}));
    trustedSnapshots.add(s);if(cacheEnabled)cacheSeeds.set(s,copy([...visibleCache]));return s;
  }

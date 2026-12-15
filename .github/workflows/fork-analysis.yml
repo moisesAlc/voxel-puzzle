@@ -2,7 +2,7 @@ name: Fork analysis GP-13.8.4.2
 on:
   push:
     branches: [main]
-    paths: ['src/fork-analysis.mjs','tests/fork-analysis*','.github/workflows/fork-analysis.yml']
+    paths: ['src/gameplay-simulator.mjs','src/fork-analysis.mjs','tests/fork-analysis*','.github/workflows/fork-analysis.yml']
   workflow_dispatch:
 permissions:
   contents: read
