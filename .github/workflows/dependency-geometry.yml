@@ -1,0 +1,28 @@
+name: Dependency geometry GP-13.8.4.4.3
+on:
+  push:
+    branches: [main]
+    paths: ['src/dependency-cube.mjs','tests/dependency-*','.github/workflows/dependency-geometry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1,2,3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/dependency-cube.test.mjs
+      - run: node tests/dependency-report.mjs ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-seed-${{ matrix.seed }}
+          path: dependency-results/

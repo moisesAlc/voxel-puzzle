@@ -859,7 +859,7 @@ function syncLabDialog(){
   const cube=$('lab-model').value==='cube';
   $('lab-model').disabled=labBusy;$('lab-generator').disabled=labBusy||!cube;$('lab-generator').hidden=!cube;$('lab-generator-label').hidden=!cube;$('lab-mechanic').disabled=labBusy||cube;$('lab-profile').disabled=labBusy||cube;$('lab-seed').disabled=labBusy;
   if(cube){$('lab-mechanic').value='spatial-stacks';$('lab-profile').value='normal';}
-  $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Cubo estratégico — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?'343 voxels · 8 cores · 4 pilhas · 5 espaços · perfil normal. Geradores ainda não balanceados.':'951 voxels · Coletores de capacidade variável · Progresso independente';
+  $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Cubo de dependências — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?'343 voxels · 8 cores · 4 pilhas · 5 espaços. Regiões de exposição progressiva. Experimente planejar antes de preencher os espaços.':'951 voxels · Coletores de capacidade variável · Progresso independente';
   $('lab-close').disabled=labBusy;
   $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*((cube?343:951)-s.remaining.length)/(cube?343:951))+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
 }
@@ -867,8 +867,8 @@ function openLab(){
   if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
   saveProgress();
   const active=labMode?labConfig:labStore.active;
-  const config=validLabConfig(active)&&active.model!=='cube'?active:{model:'heart',mechanic:'spatial-stacks',profile:'normal',seed:1};
-  $('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'original';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
+  const config=validLabConfig(active)&&(active.model!=='cube'||active.generator==='dependencies')?active:{model:'cube',generator:'dependencies',mechanic:'spatial-stacks',profile:'normal',seed:1};
+  $('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'dependencies';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
 function generateCubeInWorker(config){return new Promise((resolve,reject)=>{

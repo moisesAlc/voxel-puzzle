@@ -1,12 +1,14 @@
+import {buildDependencyPuzzle} from './dependency-cube.mjs';
 // Browser-safe Lab catalog. Expensive offline analyzers are not imported.
 import {generateStrategicPuzzle} from './strategic-cube.mjs';
 import {generateRiskStacks} from './risk-stacks.mjs';
 import {verifySpatialWitness} from './spatial-solvability.mjs';
-export const LAB_GENERATORS=Object.freeze({original:'Original certificado',matched:'Controle equivalente',risk:'Risco inicial (experimental)'});
+export const LAB_GENERATORS=Object.freeze({original:'Original certificado',matched:'Controle equivalente',risk:'Risco inicial (experimental)',dependencies:'Dependências GP-13.8.4.4.3'});
 export function validCubeConfig(c){return c?.model==='cube'&&c.mechanic==='spatial-stacks'&&c.profile==='normal'&&Object.hasOwn(LAB_GENERATORS,c.generator)&&Number.isSafeInteger(c.seed)&&c.seed>=0&&c.seed<=0xffffffff;}
 export function cubeLabId(c){if(!validCubeConfig(c))throw Error('Configuração do cubo inválida');return 'cube:gp13-v1:'+c.generator+':'+c.seed;}
 export function buildCubeLab(c,{aspect=.8}={}){
  if(!validCubeConfig(c))throw Error('Configuração do cubo inválida');
+ if(c.generator==='dependencies'){const q=buildDependencyPuzzle({seed:c.seed,aspect});if(!q.ok)throw Error('Cubo de dependências sem certificado: '+q.reason);return {model:q.model,stacks:q.stacks,certificate:q.certificate,label:LAB_GENERATORS.dependencies};}
  const b=generateStrategicPuzzle({modelSeed:c.seed,collectorSeed:c.seed,aspect,profile:'normal'});
  if(!b.ok)throw Error('Cubo sem certificado: '+b.reason);
  let q=b;
