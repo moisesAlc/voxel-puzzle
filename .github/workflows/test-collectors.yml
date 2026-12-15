@@ -2,9 +2,9 @@ name: Collector solvability tests
 on:
   push:
     branches: [main]
-    paths: ['src/**','tests/**','models/**','.github/workflows/test-collectors.yml']
+    paths: ['game.js','index.html','src/**','tests/**','models/**','.github/workflows/test-collectors.yml']
   pull_request:
-    paths: ['src/**','tests/**','models/**','.github/workflows/test-collectors.yml']
+    paths: ['game.js','index.html','src/**','tests/**','models/**','.github/workflows/test-collectors.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,5 +16,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --input-type=module --check < game.js
       - run: node --test tests/*.test.mjs
       - run: node tests/visibility-benchmark.mjs
