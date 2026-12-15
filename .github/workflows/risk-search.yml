@@ -1,0 +1,24 @@
+name: Risk search GP-13.8.4.1
+on:
+  push:
+    branches: [main]
+    paths: ['src/risk-search.mjs','tests/risk-search*','.github/workflows/risk-search.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/risk-search-run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gp13-8-4-1-results
+          path: risk-search-results/
+      - run: cat risk-search-results/report.md >> "$GITHUB_STEP_SUMMARY"
