@@ -1,7 +1,7 @@
 // GP-13.5: deterministic, discrete-action headless simulation.
 // No renderer, wall clock, random policy or privileged agent observations.
 import {createVoxelGrid,createView,visibleVoxels,cellKey} from './voxel-visibility.mjs';
-import {selectTop,visibleStacks,SLOT_COUNT} from './four-stacks.mjs';
+import {selectTop,visibleStacks,SLOT_COUNT,MAX_ACTIVE_SLOTS} from './four-stacks.mjs';
 import {spatialCollectionStep,acknowledgeArrival} from './spatial-collection.mjs';
 import {assessProgress,PROGRESS} from './spatial-progress.mjs';
 import {createVisibilityCache} from './visibility-cache.mjs';
@@ -19,9 +19,9 @@ export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect
  if(restored&&!trustedSnapshots.has(restored))throw Error('Untrusted full snapshot');
  if(restored&&JSON.stringify({cameras,minSamples,maxActions,initialCamera,activeSlots})!==JSON.stringify(restored.options))throw Error('Snapshot settings mismatch');
  if(!Array.isArray(cameras)||!cameras.length||!Number.isInteger(initialCamera)||initialCamera<0||initialCamera>=cameras.length||!Number.isSafeInteger(maxActions)||maxActions<1)throw Error('Invalid simulation settings');
- if(!Number.isInteger(activeSlots)||activeSlots<2||activeSlots>SLOT_COUNT)throw Error('Invalid active slot limit');
+ if(!Number.isInteger(activeSlots)||activeSlots<2||activeSlots>MAX_ACTIVE_SLOTS)throw Error('Invalid active slot limit');
  const specs=copy(cameras),views=specs.map(createView);
- let grid=createVoxelGrid(restored?restored.voxels:model.voxels),columns=copy(restored?restored.columns:stacks),slots=restored?copy(restored.slots):Array(SLOT_COUNT).fill(null),camera=restored?restored.camera:initialCamera;
+ let grid=createVoxelGrid(restored?restored.voxels:model.voxels),columns=copy(restored?restored.columns:stacks),slots=restored?copy(restored.slots):Array(Math.max(SLOT_COUNT,activeSlots)).fill(null),camera=restored?restored.camera:initialCamera;
  const initial=restored?restored.initial:grid.size;
  if(!initial)throw Error('Empty model');
  let status=restored?restored.status:'playing',progress,log=restored?copy(restored.history):[],rotationPending=restored?restored.rotationPending:false;
@@ -32,7 +32,7 @@ export function createSimulator(model,stacks,{cameras=orbitCameras(model,{aspect
  function refresh(){
    progress=assessProgress(grid,slots,columns,views[camera],{minSamples,...(progressCache?{cache:progressCache}:{})});
    if([PROGRESS.WON,PROGRESS.BLOCKED,PROGRESS.INVALID].includes(progress.status))status=progress.status;
-   else if(activeSlots<SLOT_COUNT&&slots.slice(0,activeSlots).every(s=>s?.n>0)&&!slots.some(s=>s?.pending>0)&&progress.states.slice(0,activeSlots).every(s=>s==='waiting-exposure')){status='blocked';progress={...progress,reason:'All enabled slots occupied; no active color has an exposed voxel'};}
+   else if(activeSlots<slots.length&&slots.slice(0,activeSlots).every(s=>s?.n>0)&&!slots.some(s=>s?.pending>0)&&progress.states.slice(0,activeSlots).every(s=>s==='waiting-exposure')){status='blocked';progress={...progress,reason:'All enabled slots occupied; no active color has an exposed voxel'};}
    else if(counters.actions>=maxActions)status='budget-exhausted';
  }
  if(restored)progress=copy(restored.progress);else refresh();

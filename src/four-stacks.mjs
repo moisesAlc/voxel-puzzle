@@ -1,7 +1,11 @@
 // GP-11: standalone four-stack mechanics. Index 0 is the selectable top.
 import {generateVariableQueue,validateQueue} from './variable-collectors.mjs';
 export const STACK_COUNT=4;
+// Legacy reference width remains five for reproducible historical benchmarks.
 export const SLOT_COUNT=5;
+export const DEFAULT_ACTIVE_SLOTS=4;
+export const MAX_ACTIVE_SLOTS=6;
+export const validSlotCount=n=>Number.isInteger(n)&&n>=2&&n<=MAX_ACTIVE_SLOTS;
 export const VISIBLE_DEPTH=3;
 const validCollector=q=>q&&Number.isSafeInteger(q.c)&&q.c>=0&&Number.isSafeInteger(q.n)&&q.n>=1&&q.n<=20;
 function validStacks(stacks){return Array.isArray(stacks)&&stacks.length===STACK_COUNT&&stacks.every(s=>Array.isArray(s)&&s.every(validCollector));}
@@ -29,7 +33,7 @@ export function generateStacks(model,{profile='normal',seed=1}={}){
 }
 // Pure immutable operation: only the chosen stack advances.
 export function selectTop(stacks,slots,index){
-  if(!validStacks(stacks)||!Array.isArray(slots)||slots.length!==SLOT_COUNT||!slots.every(q=>q===null||validCollector(q)))throw Error('Invalid state');
+  if(!validStacks(stacks)||!Array.isArray(slots)||!validSlotCount(slots.length)||!slots.every(q=>q===null||validCollector(q)))throw Error('Invalid state');
   if(!Number.isInteger(index)||index<0||index>=STACK_COUNT)return {ok:false,reason:'Invalid stack'};
   const free=slots.indexOf(null);
   if(free<0)return {ok:false,reason:'No free slot'};

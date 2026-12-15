@@ -2,7 +2,7 @@
 import {nextSpatialVoxel} from './spatial-solvability.mjs';
 import {createVisibilityCache} from './visibility-cache.mjs';
 import {cellKey} from './voxel-visibility.mjs';
-import {SLOT_COUNT} from './four-stacks.mjs';
+import {validSlotCount} from './four-stacks.mjs';
 export const COLLECTOR_STATES=Object.freeze({
   EMPTY:'empty',COLLECTING:'collecting',WAITING_ROTATION:'waiting-rotation',
   WAITING_EXPOSURE:'waiting-exposure',FINISHING:'finishing'
@@ -11,7 +11,7 @@ const S=COLLECTOR_STATES;
 const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 function exposed(grid,v){return dirs.some(([x,y,z])=>!grid.has(cellKey(v.x+x,v.y+y,v.z+z)));}
 function validate(grid,slots,minSamples){
-  if(!(grid instanceof Map)||!Array.isArray(slots)||slots.length!==SLOT_COUNT||
+  if(!(grid instanceof Map)||!Array.isArray(slots)||!validSlotCount(slots.length)||
     !slots.every(s=>s===null||(s&&Number.isSafeInteger(s.c)&&s.c>=0&&Number.isInteger(s.n)&&s.n>=0&&s.n<=20&&Number.isInteger(s.pending??0)&&(s.pending??0)>=0&&s.n+(s.pending??0)<=20))||
     !Number.isInteger(minSamples)||minSamples<1||minSamples>9)throw Error('Invalid collection state');
 }
@@ -55,7 +55,7 @@ export function spatialCollectionStep(grid,slots,view,{minSamples=3,perSlot=1,ca
 // Acknowledge actual arrival; do not release a full collector before its
 // final flying voxel arrives. The caller must acknowledge each launch once.
 export function acknowledgeArrival(slots,index){
-  if(!Array.isArray(slots)||slots.length!==SLOT_COUNT||!Number.isInteger(index)||index<0||index>=SLOT_COUNT||!slots[index]||!Number.isInteger(slots[index].pending)||slots[index].pending<1)throw Error('Invalid arrival');
+  if(!Array.isArray(slots)||!validSlotCount(slots.length)||!Number.isInteger(index)||index<0||index>=slots.length||!slots[index]||!Number.isInteger(slots[index].pending)||slots[index].pending<1)throw Error('Invalid arrival');
   const next=slots.map(s=>s&&({...s})),s=next[index];
   s.pending--;
   if(!s.n&&!s.pending)next[index]=null;

@@ -104,8 +104,8 @@ function readLabStore(){
   return {version:1,active:null,games:{}};
 }
 function persistLab(){try{localStorage.setItem(LAB_KEY,JSON.stringify(labStore));}catch{}}
-function labId(config){if(config.model==='cube')return cubeLabId(config);return (['four-stacks','spatial-stacks'].includes(config.mechanic)?config.mechanic+':':'')+config.profile+':'+config.seed;}
-function validLabConfig(config){if(config?.model==='cube')return validCubeConfig(config);return config&&[undefined,'heart'].includes(config.model)&&[undefined,'linear','four-stacks','spatial-stacks'].includes(config.mechanic)&&Object.hasOwn(PROFILES,config.profile)&&Number.isSafeInteger(config.seed)&&config.seed>=0&&config.seed<=0xffffffff;}
+function labId(config){const suffix=config.activeSlots===undefined?'':':slots'+config.activeSlots;if(config.model==='cube')return cubeLabId(config)+suffix;return ((['four-stacks','spatial-stacks'].includes(config.mechanic)?config.mechanic+':':'')+config.profile+':'+config.seed)+suffix;}
+function validLabConfig(config){if(config?.activeSlots!==undefined&&![4,5,6].includes(config.activeSlots))return false;if(config?.model==='cube')return validCubeConfig(config);return config&&[undefined,'heart'].includes(config.model)&&[undefined,'linear','four-stacks','spatial-stacks'].includes(config.mechanic)&&Object.hasOwn(PROFILES,config.profile)&&Number.isSafeInteger(config.seed)&&config.seed>=0&&config.seed<=0xffffffff;}
 function syncLabMode(){
   $('lab-return').hidden=!labMode;
   $('lab-banner').hidden=!labMode;
@@ -191,7 +191,7 @@ function saveProgress(){
 }
 function validSnapshot(s){
   if(!s||s.signature!==modelSignature(model)||!Array.isArray(s.remaining)||
-    !Array.isArray(s.slots)||s.slots.length!==5||!Array.isArray(s.queue)||
+    !Array.isArray(s.slots)||s.slots.length!==slots.length||!Array.isArray(s.queue)||
     !['playing','won','lost'].includes(s.ended))return false;
   if(fourMode()){
     if(s.mechanic!==labConfig.mechanic||s.queue.length||!Array.isArray(s.stacks)||s.stacks.length!==4||!s.stacks.every(Array.isArray))return false;
@@ -231,7 +231,7 @@ function reset(){
   hideVictory();
   stopHaptics();lastHaptic=-Infinity;clearParticles();
   for(const e of $('slots').children)if(e.getAnimations)e.getAnimations().forEach(a=>a.cancel());
-  group.clear();for(const f of flights)f.node.remove();flights=[];vox=new Map();slots=Array(5).fill(null);queue=[];removed=0;ended=false;
+  group.clear();for(const f of flights)f.node.remove();flights=[];vox=new Map();slots=Array(labMode?(labConfig.activeSlots??5):5).fill(null);queue=[];removed=0;ended=false;
   const min=[0,1,2].map(i=>Math.min(...model.voxels.map(v=>v[i]))),max=[0,1,2].map(i=>Math.max(...model.voxels.map(v=>v[i])));
   const center=min.map((v,i)=>(v+max[i])/2);
   gridCenter=center;spatialRevision=0;spatialCache.invalidate();spatialStates=[];spatialHintText='';spatialHintUntil=0;
@@ -282,7 +282,7 @@ async function loadLevel(index){
   if(level===0&&!ended)startTutorial();
 }
 function say(s){$('msg').textContent=s}function exposed(v){return dirs.some(([a,b,c])=>!vox.has(key(v.x+a,v.y+b,v.z+c)))}
-function ui(){ saveProgress(); $('score').textContent=removed+' / '+model.voxels.length+' cubos';$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});renderCollectors();refreshSpatialStates();if(level===0&&(tutorialStep===1||tutorialStep===3))showTutorialStep();}
+function ui(){ saveProgress(); $('score').textContent=removed+' / '+model.voxels.length+' cubos';$('remaining').textContent=(model.voxels.length-removed)+' cubos';$('progress').value=removed;const slotHost=$('slots');slotHost.style.gridTemplateColumns='repeat('+slots.length+',minmax(0,1fr))';if(slotHost.children.length!==slots.length){slotHost.replaceChildren(...slots.map(()=>{const e=document.createElement('div');e.className='slot';return e}));}slots.forEach((s,i)=>{const e=slotHost.children[i];e.style.background=s?colors[s.c]:'';e.textContent=s?s.n+(s.pending||0):'';});renderCollectors();refreshSpatialStates();if(level===0&&(tutorialStep===1||tutorialStep===3))showTutorialStep();}
 // Only column tops are actionable; previews never accept input.
 function renderCollectors(){
   const host=$('queue');host.classList.toggle('four-stacks',fourMode());
@@ -845,7 +845,7 @@ const labDialog=$('lab-dialog');
 function selectedLab(){
   const raw=$('lab-seed').value.trim();
   const cube=$('lab-model').value==='cube';
-  const config={model:cube?'cube':'heart',generator:cube?$('lab-generator').value:undefined,mechanic:cube?'spatial-stacks':$('lab-mechanic').value,profile:cube?'normal':$('lab-profile').value,seed:raw===''?NaN:Number(raw)};
+  const config={activeSlots:Number($('lab-slots').value),model:cube?'cube':'heart',generator:cube?$('lab-generator').value:undefined,mechanic:cube?'spatial-stacks':$('lab-mechanic').value,profile:cube?'normal':$('lab-profile').value,seed:raw===''?NaN:Number(raw)};
   if(!validLabConfig(config))throw Error('Informe uma seed inteira de 0 a 4294967295.');
   return config;
 }
@@ -857,9 +857,9 @@ function syncLabDialog(){
   $('lab-start').disabled=labBusy||!config;
   $('lab-random').disabled=labBusy;
   const cube=$('lab-model').value==='cube';
-  $('lab-model').disabled=labBusy;$('lab-generator').disabled=labBusy||!cube;$('lab-generator').hidden=!cube;$('lab-generator-label').hidden=!cube;$('lab-mechanic').disabled=labBusy||cube;$('lab-profile').disabled=labBusy||cube;$('lab-seed').disabled=labBusy;
+  $('lab-slots').disabled=labBusy;$('lab-model').disabled=labBusy;$('lab-generator').disabled=labBusy||!cube;$('lab-generator').hidden=!cube;$('lab-generator-label').hidden=!cube;$('lab-mechanic').disabled=labBusy||cube;$('lab-profile').disabled=labBusy||cube;$('lab-seed').disabled=labBusy;
   if(cube){$('lab-mechanic').value='spatial-stacks';$('lab-profile').value='normal';}
-  $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Cubo de dependências — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?'343 voxels · 8 cores · 4 pilhas · 5 espaços. Regiões de exposição progressiva. Experimente planejar antes de preencher os espaços.':'951 voxels · Coletores de capacidade variável · Progresso independente';
+  $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Cubo de dependências — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?'343 voxels · 8 cores · 4 pilhas · 4 a 6 espaços. Regiões de exposição progressiva. Experimente planejar antes de preencher os espaços.':'951 voxels · Coletores de capacidade variável · Progresso independente';
   $('lab-close').disabled=labBusy;
   $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*((cube?343:951)-s.remaining.length)/(cube?343:951))+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
 }
@@ -868,7 +868,7 @@ function openLab(){
   saveProgress();
   const active=labMode?labConfig:labStore.active;
   const config=validLabConfig(active)&&(active.model!=='cube'||active.generator==='dependencies')?active:{model:'cube',generator:'dependencies',mechanic:'spatial-stacks',profile:'normal',seed:1};
-  $('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'dependencies';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
+  $('lab-slots').value=String(config.activeSlots??4);$('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'dependencies';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
 function generateCubeInWorker(config){return new Promise((resolve,reject)=>{
@@ -926,7 +926,7 @@ $('lab-open').onclick=openLab;
 $('lab-gallery-open').onclick=openLab;
 $('lab-close').onclick=()=>{if(!labBusy)labDialog.close();};
 labDialog.addEventListener('cancel',e=>{if(labBusy)e.preventDefault();});
-$('lab-model').onchange=syncLabDialog;$('lab-generator').onchange=syncLabDialog;$('lab-mechanic').onchange=syncLabDialog;$('lab-profile').onchange=syncLabDialog;$('lab-seed').oninput=syncLabDialog;
+$('lab-slots').onchange=syncLabDialog;$('lab-model').onchange=syncLabDialog;$('lab-generator').onchange=syncLabDialog;$('lab-mechanic').onchange=syncLabDialog;$('lab-profile').onchange=syncLabDialog;$('lab-seed').oninput=syncLabDialog;
 $('lab-random').onclick=()=>{const n=new Uint32Array(1);crypto.getRandomValues(n);$('lab-seed').value=String(n[0]);syncLabDialog();};
 $('lab-start').onclick=()=>launchLab(false);
 $('lab-continue').onclick=()=>launchLab(true);
