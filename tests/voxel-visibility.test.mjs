@@ -15,19 +15,47 @@ test('nonadjacent occluder blocks a complete face; removal reveals target',()=>{
   g.delete('0,0,2');
   assert.equal(voxelVisibility(g,get(g,0,0,0),view()).maxSamples,9);
 });
-test('partial face visibility respects threshold',()=>{
-  // Perspective offset exposes some sample points behind the front cube.
+// Independent geometric oracle for the front face: intersect each ray with
+// the occluder's z slab [1.5,2.5]. All sample y coordinates remain in its y slab.
+function frontFaceExpected(cameraX){
+  return [-.3,0,.3].filter(sampleX=>{
+    const xAt=z=>cameraX+(sampleX-cameraX)*(8-z)/7.5;
+    const endpoints=[xAt(1.5),xAt(2.5)];
+    return Math.min(...endpoints)>.5||Math.max(...endpoints)<-.5;
+  }).length*3;
+}
+test('original partial-face fixture is actually fully occluded from front',()=>{
   const g=createVoxelGrid([[0,0,0,1],[0,0,2,0]]);
-  const camera=view([1.6,0,8],[0,0,0]);
-  const v=get(g,0,0,0),r=voxelVisibility(g,v,camera);
-  assert.ok(r.faces.some(f=>f.visible>0&&f.visible<9),JSON.stringify(r));
-  // Use a narrow frustum to isolate the partial-face case without side-face dominance.
-  const isolated=createVoxelGrid([[0,0,0,0]]);
-  const cropped=view([0,0,8],[.4,0,0],{fovY:5});
-  const a=voxelVisibility(isolated,get(isolated,0,0,0),cropped);
-  assert.ok(a.maxSamples>0&&a.maxSamples<9,JSON.stringify(a));
-  assert.equal(voxelVisibility(isolated,get(isolated,0,0,0),cropped,{minSamples:a.maxSamples}).visible,true);
-  assert.equal(voxelVisibility(isolated,get(isolated,0,0,0),cropped,{minSamples:a.maxSamples+1}).visible,false);
+  const r=voxelVisibility(g,get(g,0,0,0),view([1.6,0,8]));
+  assert.equal(frontFaceExpected(1.6),0);
+  assert.equal(r.faces.find(f=>f.normal[2]===1).visible,0);
+  assert.equal(r.faces.find(f=>f.normal[0]===1).visible,9);
+});
+test('partial face visibility agrees with analytic slab intersection',()=>{
+  const g=createVoxelGrid([[0,0,0,1],[0,0,2,0]]);
+  for(const [x,expected] of [[0,0],[1.6,0],[2.4,3],[-2.4,3],[4.2,6],[6.5,9]]){
+    assert.equal(frontFaceExpected(x),expected,'analytic fixture '+x);
+    const r=voxelVisibility(g,get(g,0,0,0),view([x,0,8]));
+    assert.equal(r.faces.find(f=>f.normal[2]===1).visible,expected,'DDA '+x);
+  }
+});
+test('partial occlusion alone respects the exact threshold',()=>{
+  // Adjacent side voxel suppresses side-face eligibility.
+  // Its own occlusion does not cover the front face samples.
+  const g=createVoxelGrid([[0,0,0,1],[0,0,2,0],[1,0,0,0]]);
+  const v=get(g,0,0,0),camera=view([2.4,0,8]);
+  const r=voxelVisibility(g,v,camera);
+  assert.equal(r.maxSamples,3,JSON.stringify(r));
+  assert.equal(voxelVisibility(g,v,camera,{minSamples:3}).visible,true);
+  assert.equal(voxelVisibility(g,v,camera,{minSamples:4}).visible,false);
+});
+test('partial frustum clipping respects exact threshold independently',()=>{
+  const g=createVoxelGrid([[0,0,0,0]]);
+  const cropped=view([0,0,8],[.4,0,0],{fovY:5}),v=get(g,0,0,0);
+  const r=voxelVisibility(g,v,cropped);
+  assert.equal(r.maxSamples,3,JSON.stringify(r));
+  assert.equal(voxelVisibility(g,v,cropped,{minSamples:3}).visible,true);
+  assert.equal(voxelVisibility(g,v,cropped,{minSamples:4}).visible,false);
 });
 test('fully enclosed voxel and cavity behind a sealed shell are invisible',()=>{
   const voxels=[];for(let x=-2;x<=2;x++)for(let y=-2;y<=2;y++)for(let z=-2;z<=2;z++)if(Math.max(Math.abs(x),Math.abs(y),Math.abs(z))===2||(x===0&&y===0&&z===0))voxels.push([x,y,z,0]);
