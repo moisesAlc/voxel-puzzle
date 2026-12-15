@@ -1,14 +1,39 @@
 // GP-13.8.4.3 — bounded temporal counterfactuals, offline only.
-import {createSimulator,restoreFullSnapshot} from './gameplay-simulator.mjs';
+import {createSimulator} from './gameplay-simulator.mjs';
 import {createAgent,runAgent} from './gameplay-agents.mjs';
 import {makeSnapshot,restoreSnapshot,branchSnapshot,summarizeDecisions} from './critical-decisions.mjs';
 import {searchForkBlocks} from './fork-analysis.mjs';
 import {riskOrder} from './risk-search.mjs';
 export const THRESHOLDS=Object.freeze([0,.2,.4,.6,.8]);
-export function verifyOutcome(snapshot,path,status){
+// Replay-derived evidence: a tick alone is not proof of collection, and
+// a subsequent selection must follow a real removal, not merely coexist.
+export function replayEvidence(snapshot,path){
  const sim=restoreSnapshot(snapshot);
- for(const a of path)if(!sim.step(a).ok)return false;
- return sim.summary().status===status;
+ let collected=0,selectionAfterCollection=false,productiveTicks=0,rotations=0;
+ for(const a of path){
+  const r=sim.step(a);if(!r.ok)return {ok:false,status:sim.summary().status,reason:r.reason};
+  if(a.type==='select'&&collected>0)selectionAfterCollection=true;
+  if(a.type==='rotate')rotations++;
+  if(r.launches.length){collected+=r.launches.length;productiveTicks++;}
+ }
+ return {ok:true,status:sim.summary().status,collected,productiveTicks,rotations,selectionAfterCollection};
+}
+export function verifyOutcome(snapshot,path,status){
+ const e=replayEvidence(snapshot,path);return e.ok&&e.status===status;
+}
+// Separate old proxy from stricter evidence of a choice-sensitive delayed
+// consequence. A win and a loss after the same choice show recoverability,
+// not that the first choice forces defeat. No missing witness proves safety.
+export function classifyTemporal(branches){
+ const wins=branches.filter(b=>b.winWitness!==null),losses=branches.filter(b=>b.blockWitness!==null);
+ const critical=wins.some(w=>losses.some(l=>l.stack!==w.stack));
+ const tactical=critical&&losses.some(l=>!l.immediatelyFillable&&wins.some(w=>w.stack!==l.stack));
+ const strategicCandidate=critical&&losses.some(l=>l.immediatelyFillable&&l.delayedCollection&&wins.some(w=>w.stack!==l.stack&&w.immediatelyFillable));
+ // A stricter contrast: a distinct locally fillable choice has a winning
+ // witness and no observed loss, whereas the risky choice has a verified
+ // collection -> selection -> block path. Not proof that the comparator is safe.
+ const strategicContrast=strategicCandidate&&losses.some(l=>l.immediatelyFillable&&l.delayedCollection&&wins.some(w=>w.stack!==l.stack&&w.immediatelyFillable&&w.blockWitness===null));
+ return {critical,tactical,strategicCandidate,strategicContrast,risky:losses.length,recoverable:losses.filter(b=>b.winWitness!==null).length};
 }
 // Exact gameplay identity within a single search. Full ordered grid and queues,
 // ordered slots, camera and remaining budget; counters unrelated to legality omitted.
@@ -69,21 +94,22 @@ export function analyzeTemporal(snapshot,{seed=1,selectionNodes=24,mixedNodes=24
   const wins=[...(mixed.win!==null?[mixed.win]:[]),...runs.filter(r=>r.status==='won').map(r=>r.path)];
   losses.sort((a,b)=>a.length-b.length);
   const blockWitness=losses[0]??null,winWitness=wins[0]??null;
-  for(const p of losses)if(!verifyOutcome(replayChild,p,'blocked'))throw Error('Unverified loss');
-  for(const p of wins)if(!verifyOutcome(replayChild,p,'won'))throw Error('Unverified win');
+  const lossEvidence=losses.map(p=>replayEvidence(replayChild,p));
+  const winEvidence=wins.map(p=>replayEvidence(replayChild,p));
+  if(lossEvidence.some(e=>!e.ok||e.status!=='blocked'))throw Error('Unverified loss');
+  if(winEvidence.some(e=>!e.ok||e.status!=='won'))throw Error('Unverified win');
   const q=o.stacks[stack][0],visibleAvailable=Math.max(0,(counts.get(q.c)||0)-(demand.get(q.c)||0));
   const immediateBlock=child.summary().status==='blocked';
   // Stronger delayed-risk proxy: the same initially fillable choice admits
   // a blocked continuation AFTER real collection, not merely extra selects.
-  const delayedCollection=losses.some(p=>p.some(a=>a.type==='tick')&&p.filter(a=>a.type==='select').length>=1);
-  branches.push({stack,collector:q,visibleAvailable,immediatelyFillable:visibleAvailable>=q.n,immediateBlock,winWitness,blockWitness,blockSelections:blockWitness===null?null:1+blockWitness.filter(a=>a.type==='select').length,delayedCollection,selectionFound:selection.found,mixedFound:mixed.block!==null,mixedOnly:mixed.block!==null&&!selection.found,selectionNodes:selection.nodes,mixed,losses,wins,rollouts:runs.map(({path,...r})=>r),classification:immediateBlock?'forced-block':winWitness!==null&&blockWitness!==null?'recoverable-risk':winWitness!==null?'win-witness':blockWitness!==null?'block-witness':'inconclusive'});
+  const legacyDelayedCollection=losses.some(p=>p.some(a=>a.type==='tick')&&p.some(a=>a.type==='select'));
+  const delayedCollection=lossEvidence.some(e=>e.collected>0&&e.selectionAfterCollection);
+  branches.push({stack,collector:q,visibleAvailable,immediatelyFillable:visibleAvailable>=q.n,immediateBlock,winWitness,blockWitness,blockSelections:blockWitness===null?null:1+blockWitness.filter(a=>a.type==='select').length,delayedCollection,legacyDelayedCollection,lossEvidence,winEvidence,selectionFound:selection.found,mixedFound:mixed.block!==null,mixedOnly:mixed.block!==null&&!selection.found,selectionNodes:selection.nodes,mixed,losses,wins,rollouts:runs.map(({path,...r})=>r),classification:immediateBlock?'forced-block':winWitness!==null&&blockWitness!==null?'recoverable-risk':winWitness!==null?'win-witness':blockWitness!==null?'block-witness':'inconclusive'});
  }
- const wins=branches.filter(b=>b.winWitness!==null),losses=branches.filter(b=>b.blockWitness!==null);
- const critical=wins.some(w=>losses.some(l=>l.stack!==w.stack));
- const tactical=critical&&losses.some(l=>!l.immediatelyFillable&&wins.some(w=>w.stack!==l.stack));
- const strategicCandidate=critical&&losses.some(l=>l.immediatelyFillable&&l.delayedCollection&&wins.some(w=>w.stack!==l.stack&&w.immediatelyFillable));
+ const classification=classifyTemporal(branches);
+ const legacy=classifyTemporal(branches.map(b=>({...b,delayedCollection:b.legacyDelayedCollection})));
  const fraction=snapshot.summary.collectionFraction,phase=fraction<1/3?'early':fraction<2/3?'middle':'late';
- return {fraction,phase,critical,tactical,strategicCandidate,risky:losses.length,recoverable:losses.filter(b=>b.winWitness!==null).length,branches};
+ return {fraction,phase,...classification,legacyStrategicCandidate:legacy.strategicCandidate,branches};
 }
 // One pressure sample per phase (first selectable state >=80% occupied),
 // plus pre-terminal-block state and threshold samples; merge identical prefixes.
@@ -117,5 +143,5 @@ export function sampleTemporal(model,stacks,options,{kind,seed=1,certificate,max
 }
 export function temporalSummary(decisions){
  const base=summarizeDecisions(decisions),branches=decisions.flatMap(d=>d.branches);
- return {...base,mixedOnly:branches.filter(b=>b.mixedOnly).length,selectionFound:branches.filter(b=>b.selectionFound).length,mixedFound:branches.filter(b=>b.mixedFound).length,selectionNodes:branches.reduce((n,b)=>n+b.selectionNodes,0),mixedNodes:branches.reduce((n,b)=>n+b.mixed.nodes,0)};
+ return {...base,legacyStrategicCandidates:decisions.filter(d=>d.legacyStrategicCandidate).length,strategicContrasts:decisions.filter(d=>d.strategicContrast).length,mixedOnly:branches.filter(b=>b.mixedOnly).length,selectionFound:branches.filter(b=>b.selectionFound).length,mixedFound:branches.filter(b=>b.mixedFound).length,selectionNodes:branches.reduce((n,b)=>n+b.selectionNodes,0),mixedNodes:branches.reduce((n,b)=>n+b.mixed.nodes,0)};
 }

@@ -1,4 +1,4 @@
-name: Temporal decisions GP-13.8.4.3
+name: Temporal decisions GP-13.8.4.3-hotfix.1
 on:
   push:
     branches: [main]
@@ -19,6 +19,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gp13-8-4-3-results
+          name: gp13-8-4-3-hotfix-1-results
           path: temporal-results/
       - run: cat temporal-results/report.md >> "$GITHUB_STEP_SUMMARY"
