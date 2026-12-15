@@ -1,5 +1,5 @@
-import {PROGRESSION} from './src/strategic-progression.mjs';
-import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs';
+import {PROGRESSION} from './src/strategic-progression.mjs?v=gp13-progression2';
+import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs?v=gp13-progression2';
 import * as THREE from 'three';
 import {createView} from './src/voxel-visibility.mjs';
 import {findSpatialWitness,verifySpatialWitness,orbitCameras} from './src/spatial-solvability.mjs';
@@ -847,12 +847,13 @@ function selectedLab(){
   const raw=$('lab-seed').value.trim();
   const cube=$('lab-model').value==='cube';
   const config={activeSlots:Number($('lab-slots').value),model:cube?'cube':'heart',generator:cube?$('lab-generator').value:undefined,mechanic:cube?'spatial-stacks':$('lab-mechanic').value,profile:cube?'normal':$('lab-profile').value,seed:raw===''?NaN:Number(raw)};
-  if(!validLabConfig(config))throw Error('Informe uma seed inteira de 0 a 4294967295.');
+  if(!Number.isSafeInteger(config.seed)||config.seed<0||config.seed>0xffffffff)throw Error('Informe uma seed inteira de 0 a 4294967295.');
+  if(!validLabConfig(config))throw Error('Modelo ou gerador incompatível com esta versão. Atualize a página.');
   return config;
 }
 function syncLabDialog(){
-  let config;
-  try{config=selectedLab();}catch{}
+  let config,validationError='';
+  try{config=selectedLab();}catch(e){validationError=e.message;}
   const s=config&&labStore.games[labId(config)];
   $('lab-continue').disabled=labBusy||!s;
   $('lab-start').disabled=labBusy||!config;
@@ -863,7 +864,7 @@ function syncLabDialog(){
   if(cube){$('lab-mechanic').value='spatial-stacks';$('lab-profile').value='normal';}
   $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Micro-puzzle — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?(exercise?exercise.count+' voxels · '+exercise.skill:'67 voxels · 4 cores · 4 pilhas · 4 a 6 espaços. Experimento de reserva de slots.'):'951 voxels · Coletores de capacidade variável · Progresso independente';
   $('lab-close').disabled=labBusy;
-  $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*(total-s.remaining.length)/total)+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
+  $('lab-status').textContent=validationError?'Configuração inválida: '+validationError:s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*(total-s.remaining.length)/total)+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
 }
 function openLab(){
   if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
@@ -874,7 +875,7 @@ function openLab(){
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
 function generateCubeInWorker(config){return new Promise((resolve,reject)=>{
-  const worker=new Worker(new URL('./src/lab-cube-worker.mjs',import.meta.url),{type:'module'});
+  const worker=new Worker(new URL('./src/lab-cube-worker.mjs?v=gp13-progression2',import.meta.url),{type:'module'});
   const timer=setTimeout(()=>finish(new Error('Geração excedeu 120 segundos. Tente outra seed.')),120000);
   function finish(err,result){clearTimeout(timer);worker.terminate();if(err)reject(err);else resolve(result);}
   worker.onmessage=({data})=>data.ok?finish(null,data.result):finish(new Error(data.error));worker.onerror=()=>finish(new Error('Falha no gerador experimental.'));worker.postMessage({config});

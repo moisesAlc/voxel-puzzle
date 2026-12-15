@@ -1,4 +1,4 @@
-import {PROGRESSION,buildProgression} from './strategic-progression.mjs';
+import {PROGRESSION,buildProgression} from './strategic-progression.mjs?v=gp13-progression2';
 import {buildP02} from './micro-p02.mjs';
 import {buildMicroPuzzle} from './micro-puzzle.mjs';
 import {buildDependencyPuzzle} from './dependency-cube.mjs';
