@@ -1,3 +1,4 @@
+import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs';
 import * as THREE from 'three';
 import {createView} from './src/voxel-visibility.mjs';
 import {findSpatialWitness,verifySpatialWitness,orbitCameras} from './src/spatial-solvability.mjs';
@@ -103,8 +104,8 @@ function readLabStore(){
   return {version:1,active:null,games:{}};
 }
 function persistLab(){try{localStorage.setItem(LAB_KEY,JSON.stringify(labStore));}catch{}}
-function labId(config){return (['four-stacks','spatial-stacks'].includes(config.mechanic)?config.mechanic+':':'')+config.profile+':'+config.seed;}
-function validLabConfig(config){return config&&[undefined,'linear','four-stacks','spatial-stacks'].includes(config.mechanic)&&Object.hasOwn(PROFILES,config.profile)&&Number.isSafeInteger(config.seed)&&config.seed>=0&&config.seed<=0xffffffff;}
+function labId(config){if(config.model==='cube')return cubeLabId(config);return (['four-stacks','spatial-stacks'].includes(config.mechanic)?config.mechanic+':':'')+config.profile+':'+config.seed;}
+function validLabConfig(config){if(config?.model==='cube')return validCubeConfig(config);return config&&[undefined,'heart'].includes(config.model)&&[undefined,'linear','four-stacks','spatial-stacks'].includes(config.mechanic)&&Object.hasOwn(PROFILES,config.profile)&&Number.isSafeInteger(config.seed)&&config.seed>=0&&config.seed<=0xffffffff;}
 function syncLabMode(){
   $('lab-return').hidden=!labMode;
   $('lab-banner').hidden=!labMode;
@@ -249,7 +250,7 @@ function reset(){
     queue.push({c,n});
   }}
   $('progress').max=model.voxels.length;
-  $('level-label').textContent=labMode?'LAB · '+(spatialMode()?'Visibilidade · ':fourMode()?'Pilhas · ':'')+labNames[labConfig.profile]:'FASE '+String(level).padStart(2,'0');
+  $('level-label').textContent=labMode&&labConfig.model==='cube'?'LAB · Cubo · '+LAB_GENERATORS[labConfig.generator]+' · '+labConfig.seed:labMode?'LAB · '+(spatialMode()?'Visibilidade · ':fourMode()?'Pilhas · ':'')+labNames[labConfig.profile]:'FASE '+String(level).padStart(2,'0');
   syncLabMode();
   $('next-level').hidden=true;
   const radius=Math.hypot(...max.map((v,i)=>(v-min[i]+1)/2));
@@ -843,7 +844,8 @@ $('reset-confirm').onclick=async()=>{
 const labDialog=$('lab-dialog');
 function selectedLab(){
   const raw=$('lab-seed').value.trim();
-  const config={mechanic:$('lab-mechanic').value,profile:$('lab-profile').value,seed:raw===''?NaN:Number(raw)};
+  const cube=$('lab-model').value==='cube';
+  const config={model:cube?'cube':'heart',generator:cube?$('lab-generator').value:undefined,mechanic:cube?'spatial-stacks':$('lab-mechanic').value,profile:cube?'normal':$('lab-profile').value,seed:raw===''?NaN:Number(raw)};
   if(!validLabConfig(config))throw Error('Informe uma seed inteira de 0 a 4294967295.');
   return config;
 }
@@ -854,40 +856,50 @@ function syncLabDialog(){
   $('lab-continue').disabled=labBusy||!s;
   $('lab-start').disabled=labBusy||!config;
   $('lab-random').disabled=labBusy;
-  $('lab-mechanic').disabled=labBusy;$('lab-profile').disabled=labBusy;$('lab-seed').disabled=labBusy;
+  const cube=$('lab-model').value==='cube';
+  $('lab-model').disabled=labBusy;$('lab-generator').disabled=labBusy||!cube;$('lab-mechanic').disabled=labBusy||cube;$('lab-profile').disabled=labBusy||cube;$('lab-seed').disabled=labBusy;
+  if(cube){$('lab-mechanic').value='spatial-stacks';$('lab-profile').value='normal';}
+  $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Cubo estratégico — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?'343 voxels · 8 cores · 4 pilhas · 5 espaços · perfil normal. Geradores ainda não balanceados.':'951 voxels · Coletores de capacidade variável · Progresso independente';
   $('lab-close').disabled=labBusy;
-  $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*(951-s.remaining.length)/951)+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
+  $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*((cube?343:951)-s.remaining.length)/(cube?343:951))+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
 }
 function openLab(){
   if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
   saveProgress();
-  const config=labMode?labConfig:validLabConfig(labStore.active)?labStore.active:{profile:'normal',seed:1};
-  $('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
+  const config=labMode?labConfig:validLabConfig(labStore.active)?labStore.active:{model:'cube',generator:'original',mechanic:'spatial-stacks',profile:'normal',seed:1};
+  $('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'original';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
+function generateCubeInWorker(config){return new Promise((resolve,reject)=>{
+  const worker=new Worker(new URL('./src/lab-cube-worker.mjs',import.meta.url),{type:'module'});
+  const timer=setTimeout(()=>finish(new Error('Geração excedeu 120 segundos. Tente outra seed.')),120000);
+  function finish(err,result){clearTimeout(timer);worker.terminate();if(err)reject(err);else resolve(result);}
+  worker.onmessage=({data})=>data.ok?finish(null,data.result):finish(new Error(data.error));worker.onerror=()=>finish(new Error('Falha no gerador experimental.'));worker.postMessage({config});
+});}
 async function loadLab(config,resume=true){
   if(!validLabConfig(config))throw Error('Configuração inválida.');
   const request=++loadRequest;
   saveProgress();
-  const response=await fetch(new URL('./models/heart.json',import.meta.url),{cache:'no-cache'});
-  if(!response.ok)throw Error('Modelo experimental indisponível.');
-  const loaded=await response.json();
+  const cube=config.model==='cube';let loaded,cubeResult;
+  if(cube){$('lab-status').textContent='Gerando e certificando cubo…';cubeResult=await generateCubeInWorker(config);loaded=cubeResult.model;}
+  else{const response=await fetch(new URL('./models/heart.json',import.meta.url),{cache:'no-cache'});if(!response.ok)throw Error('Modelo experimental indisponível.');loaded=await response.json();}
   const useSpatial=config.mechanic==='spatial-stacks';
   const useStacks=useSpatial||config.mechanic==='four-stacks';
-  const generated=useStacks?generateStacks(loaded,config):generateVariableQueue(loaded,config);
-  const validation=useStacks?validateStacks(loaded,generated.stacks,generated.solution):validateQueue(loaded,generated);
+  const generated=cube?cubeResult:useStacks?generateStacks(loaded,config):generateVariableQueue(loaded,config);
+  if(!cube){const validation=useStacks?validateStacks(loaded,generated.stacks,generated.solution):validateQueue(loaded,generated);
   if(!validation.ok)throw Error('Fila experimental sem solução: '+validation.reason);
   if(useSpatial){
     const aspect=Math.max(.3,Math.min(.8,camera.aspect));
     const proof=findSpatialWitness(loaded,generated.stacks,generated.solution,{cameras:orbitCameras(loaded,{aspect}),maxChecks:5000});
     if(!proof.ok||!verifySpatialWitness(loaded,generated.stacks,proof.certificate).ok)throw Error('Solução espacial não comprovada para esta configuração. Experimente outra seed.');
   }
+  }
   if(request!==loadRequest)throw Error('Carregamento interrompido.');
   saveProgress();
   closeTraining();
   labMode=true;labConfig={...config};labQueue=useStacks?null:generated;initialStacks=useStacks?copyStacks(generated.stacks):null;
   // level stays a valid campaign index, but all experimental writes are routed separately.
-  model={...loaded,name:useSpatial?'Coração — Visibilidade':useStacks?'Coração — Quatro pilhas':'Coração — Experimental'};level=1;
+  model={...loaded,name:cube?'Cubo — '+cubeResult.label:useSpatial?'Coração — Visibilidade':useStacks?'Coração — Quatro pilhas':'Coração — Experimental'};level=1;
   colors=model.colors;names=model.names;
   if(materials)materials.forEach(m=>m.dispose());
   materials=colors.map(color=>new THREE.MeshBasicMaterial({color,vertexColors:true,toneMapped:false}));
@@ -913,7 +925,7 @@ $('lab-open').onclick=openLab;
 $('lab-gallery-open').onclick=openLab;
 $('lab-close').onclick=()=>{if(!labBusy)labDialog.close();};
 labDialog.addEventListener('cancel',e=>{if(labBusy)e.preventDefault();});
-$('lab-mechanic').onchange=syncLabDialog;$('lab-profile').onchange=syncLabDialog;$('lab-seed').oninput=syncLabDialog;
+$('lab-model').onchange=syncLabDialog;$('lab-generator').onchange=syncLabDialog;$('lab-mechanic').onchange=syncLabDialog;$('lab-profile').onchange=syncLabDialog;$('lab-seed').oninput=syncLabDialog;
 $('lab-random').onclick=()=>{const n=new Uint32Array(1);crypto.getRandomValues(n);$('lab-seed').value=String(n[0]);syncLabDialog();};
 $('lab-start').onclick=()=>launchLab(false);
 $('lab-continue').onclick=()=>launchLab(true);

@@ -1,0 +1,20 @@
+// Browser-safe Lab catalog. Expensive offline analyzers are not imported.
+import {generateStrategicPuzzle} from './strategic-cube.mjs';
+import {generateRiskStacks} from './risk-stacks.mjs';
+import {verifySpatialWitness} from './spatial-solvability.mjs';
+export const LAB_GENERATORS=Object.freeze({original:'Original certificado',matched:'Controle equivalente',risk:'Risco inicial (experimental)'});
+export function validCubeConfig(c){return c?.model==='cube'&&c.mechanic==='spatial-stacks'&&c.profile==='normal'&&Object.hasOwn(LAB_GENERATORS,c.generator)&&Number.isSafeInteger(c.seed)&&c.seed>=0&&c.seed<=0xffffffff;}
+export function cubeLabId(c){if(!validCubeConfig(c))throw Error('Configuração do cubo inválida');return 'cube:gp13-v1:'+c.generator+':'+c.seed;}
+export function buildCubeLab(c,{aspect=.8}={}){
+ if(!validCubeConfig(c))throw Error('Configuração do cubo inválida');
+ const b=generateStrategicPuzzle({modelSeed:c.seed,collectorSeed:c.seed,aspect,profile:'normal'});
+ if(!b.ok)throw Error('Cubo sem certificado: '+b.reason);
+ let q=b;
+ if(c.generator!=='original'){
+  const p=generateRiskStacks(b.model,b,{seed:c.seed});
+  if(!p.ok)throw Error('Gerador de risco indisponível nesta seed: '+p.reason);
+  q=c.generator==='matched'?p.matched:p;
+ }
+ if(!verifySpatialWitness(b.model,q.stacks,q.certificate).ok)throw Error('Certificado inválido');
+ return {model:b.model,stacks:q.stacks,certificate:q.certificate,label:LAB_GENERATORS[c.generator]};
+}
