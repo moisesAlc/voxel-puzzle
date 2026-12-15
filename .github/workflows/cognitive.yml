@@ -1,0 +1,47 @@
+name: Cognitive agents GP-13.9
+on:
+  push:
+    branches: [main]
+    paths: ['src/cognitive-agents.mjs','tests/cognitive-*','.github/workflows/cognitive.yml']
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Run all slot counts and ten random seeds'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [fast, causal, h01, h23, h45, control]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/cognitive-agents.test.mjs
+      - run: node tests/cognitive-run.mjs ${{ matrix.group }} ${{ inputs.full && 'full' || 'smoke' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cognitive-${{ matrix.group }}
+          path: cognitive-results/
+  aggregate:
+    needs: benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cognitive-*
+          path: cognitive-results
+      - run: node tests/cognitive-summary.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cognitive-summary
+          path: cognitive-summary.json
