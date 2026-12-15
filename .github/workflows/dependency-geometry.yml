@@ -1,4 +1,4 @@
-name: Dependency geometry GP-13.8.4.4.3
+name: Dependency geometry GP-13.8.4.4.3-hotfix.1
 on:
   push:
     branches: [main]
