@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {competitionPairs,capacitySignature,constructLocalized,selectWindows,candidateScore,betterCandidate,generateScarcityStacks} from '../src/scarcity-stacks.mjs';
+const queue=[{c:0,n:4},{c:1,n:2},{c:0,n:4},{c:2,n:1},{c:1,n:2},{c:2,n:1}];
+test('partial scarcity detects two individually fillable competing demands',()=>{assert.deepEqual(competitionPairs(queue,0,5,{0:6}),[{i:0,j:2,c:0,supply:6,deficit:2}]);assert.deepEqual(competitionPairs(queue,0,5,{0:3}),[]);assert.deepEqual(competitionPairs(queue,0,5,{0:8}),[]);});
+test('competition constructor puts pair in different piles preserving chronological queue',()=>{const w={start:0,end:5,pairs:competitionPairs(queue,0,5,{0:6}),future:[{index:3}]};const r=constructLocalized(queue,[w],1),off=[0,0,0,0];assert.notEqual(r.solution[0],r.solution[2]);assert.deepEqual(r.solution.map(p=>r.stacks[p][off[p]++]),queue);assert.equal(capacitySignature(r.stacks),capacitySignature([queue]));assert.deepEqual(r,constructLocalized(queue,[w],1));});
+test('late and middle windows have priority over overlapping early window',()=>{const w=(start,end,phase)=>({start,end,phase,pairs:[],future:[]});assert.deepEqual(selectWindows([w(0,10,'early'),w(8,15,'middle'),w(16,22,'late')]).map(x=>x.phase),['middle','late']);});
+test('overlapping localized windows rejected',()=>{const w={start:0,end:5,pairs:[],future:[]};assert.throws(()=>constructLocalized(queue,[w,w],1));});
+test('multicriteria prefers distributed coverage and then contrast over immediate punishment',()=>{const a={traps:[{phase:'early'}],anchors:[]},b={traps:[{phase:'middle'}],anchors:[]};assert.ok(betterCandidate(b,a));const c={...b,anchors:[{phase:'middle',decision:{strategicContrast:true,strategicCandidate:true,branches:[]}}]};assert.ok(betterCandidate(c,b));assert.equal(candidateScore(c)[0],0);});
+test('capacity signature distinguishes color-capacity multiset from totals',()=>{assert.notEqual(capacitySignature([[{c:0,n:4}]]),capacitySignature([[{c:0,n:2},{c:0,n:2}]]));});
+test('invalid baseline and bounds rejected without pretending certification',()=>{assert.equal(generateScarcityStacks({},null).ok,false);assert.throws(()=>generateScarcityStacks({},null,{maxWindow:2}));});

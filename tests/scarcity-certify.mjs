@@ -1,0 +1,17 @@
+import {mkdirSync,writeFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {generateStrategicPuzzle} from '../src/strategic-cube.mjs';
+import {generateRiskStacks} from '../src/risk-stacks.mjs';
+import {generateScarcityStacks,capacitySignature} from '../src/scarcity-stacks.mjs';
+import {verifyDistributedTrap} from '../src/distributed-stacks.mjs';
+import {verifySpatialWitness} from '../src/spatial-solvability.mjs';
+const seed=Number(process.argv[2]);assert.ok([1,2,3].includes(seed));const start=performance.now();
+const b=generateStrategicPuzzle({modelSeed:seed,collectorSeed:seed});assert.ok(b.ok,b.reason);
+const p=generateRiskStacks(b.model,b,{seed});assert.ok(p.ok,p.reason);
+const d=generateScarcityStacks(b.model,p,{seed});
+const verified=!!d.certificate&&verifySpatialWitness(b.model,d.stacks,d.certificate).ok&&d.traps.every(t=>verifyDistributedTrap(b.model,d,t));
+const matched=!!d.matched&&capacitySignature(d.stacks)===capacitySignature(d.matched.stacks)&&verifySpatialWitness(b.model,d.matched.stacks,d.matched.certificate).ok;
+const accepted=d.ok&&verified&&matched;
+mkdirSync('scarcity-cert',{recursive:true});writeFileSync('scarcity-cert/seed-'+seed+'.json',JSON.stringify({seed,b,p,d,accepted,verified,matched,elapsedMs:performance.now()-start}));
+console.log(JSON.stringify({seed,accepted,verified,matched,reason:d.reason,phases:d.phases,contrasts:d.contrasts,score:d.score,attempts:d.attempts.map(a=>({attempt:a.attempt,limit:a.limit,reason:a.reason,score:a.score,phases:a.phases})),elapsedMs:performance.now()-start}));
+assert.ok(accepted,'Certification gate failed; full benchmark intentionally skipped');

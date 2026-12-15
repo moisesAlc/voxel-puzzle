@@ -1,0 +1,70 @@
+name: Partial scarcity GP-13.8.4.4.1
+on:
+  push:
+    branches: [main]
+    paths: ['src/scarcity-stacks.mjs','tests/scarcity-*','.github/workflows/scarcity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certify:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/scarcity-certify.mjs ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scarcity-cert-${{ matrix.seed }}
+          path: scarcity-cert/
+  benchmark:
+    needs: certify
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: scarcity-cert-${{ matrix.seed }}
+          path: cert-input
+      - run: node tests/scarcity-run.mjs ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scarcity-seed-${{ matrix.seed }}
+          path: scarcity-results/
+  aggregate:
+    needs: benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: scarcity-seed-*
+          path: inputs
+      - run: node tests/scarcity-summary.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gp13-8-4-4-1-summary
+          path: summary/
+      - run: cat summary/report.md >> "$GITHUB_STEP_SUMMARY"
