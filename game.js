@@ -1,5 +1,5 @@
-import {PROGRESSION} from './src/strategic-progression.mjs?v=gp13-progression2';
-import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs?v=gp13-progression2';
+import {DESCENDING as PROGRESSION} from './src/p02-progression.mjs?v=gp13-descending1';
+import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs?v=gp13-descending1';
 import * as THREE from 'three';
 import {createView} from './src/voxel-visibility.mjs';
 import {findSpatialWitness,verifySpatialWitness,orbitCameras} from './src/spatial-solvability.mjs';
@@ -870,12 +870,12 @@ function openLab(){
   if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
   saveProgress();
   const active=labMode?labConfig:labStore.active;
-  const config=validLabConfig(active)&&(active.model!=='cube'||(active.generator==='p02'||Object.hasOwn(PROGRESSION,active.generator)))?active:{model:'cube',generator:'capacity',mechanic:'spatial-stacks',profile:'normal',seed:1,activeSlots:4};
-  $('lab-slots').value=String(config.activeSlots??4);$('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'capacity';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
+  const config=validLabConfig(active)&&(active.model!=='cube'||(active.generator==='p02'||Object.hasOwn(PROGRESSION,active.generator)))?active:{model:'cube',generator:'n1',mechanic:'spatial-stacks',profile:'normal',seed:1,activeSlots:4};
+  $('lab-slots').value=String(config.activeSlots??4);$('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'n1';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
 function generateCubeInWorker(config){return new Promise((resolve,reject)=>{
-  const worker=new Worker(new URL('./src/lab-cube-worker.mjs?v=gp13-progression2',import.meta.url),{type:'module'});
+  const worker=new Worker(new URL('./src/lab-cube-worker.mjs?v=gp13-descending1',import.meta.url),{type:'module'});
   const timer=setTimeout(()=>finish(new Error('Geração excedeu 120 segundos. Tente outra seed.')),120000);
   function finish(err,result){clearTimeout(timer);worker.terminate();if(err)reject(err);else resolve(result);}
   worker.onmessage=({data})=>data.ok?finish(null,data.result):finish(new Error(data.error));worker.onerror=()=>finish(new Error('Falha no gerador experimental.'));worker.postMessage({config});

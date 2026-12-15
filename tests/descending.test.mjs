@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DESCENDING,descendingFixture,preGate,buildDescending,analyzeDescending} from '../src/p02-progression.mjs';
+import {verifyP02Win,p02Fixture} from '../src/micro-p02.mjs';
+test('P02 unchanged and strict pre-gate risk gradient at four slots',()=>{const kinds=[...Object.keys(DESCENDING),'p02'];const rates=kinds.map(k=>preGate(descendingFixture(k)).risk);assert.deepEqual(rates,[.21875,.4375,.75,.8125,.9375]);assert.deepEqual(descendingFixture('p02').stacks,p02Fixture().stacks);});
+for(const kind of Object.keys(DESCENDING))test(kind+' has real winning and losing replay, supports 4–6 slots',()=>{for(const activeSlots of [4,5,6]){const p=buildDescending(kind,{activeSlots});assert.ok(p.ok,p.reason);assert.ok(verifyP02Win(p,p.certificate));assert.equal(p.losingMetrics.status,'blocked');assert.equal(p.losingMetrics.activeSlots,4);assert.equal(p.losingMetrics.maxOccupied,4);assert.equal(p.model.voxels.length,67);for(let c=0;c<4;c++)assert.equal(p.model.voxels.filter(v=>v[3]===c).length,p.stacks.flat().filter(q=>q.c===c).reduce((n,q)=>n+q.n,0));}const p=buildDescending(kind);const r=analyzeDescending(p);assert.ok(r.choices.some(c=>c.status==='recoverable'));assert.ok(r.preGateRisk>0);});
