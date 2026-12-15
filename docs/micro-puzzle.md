@@ -1,0 +1,2 @@
+# GP-13.8.4.5b
+Fix obsolete invalid-six regression expectation. Lab exposes micro P01 and heart only; prior cubes remain internal. P01 has equal initial blue capacities and different successors, independently certified winning sequence at 4/5/6 and a premature-selection block at 4. This does not prove the first choice forces defeat or any minimum planning depth. No five-level ladder or anticipatory agent yet. Seed accepted for compatibility but geometry fixed. Legacy campaign remains five pending migration. No browser validation yet.

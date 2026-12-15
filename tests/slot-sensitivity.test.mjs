@@ -18,7 +18,7 @@ test('enabled slots constrain selection and observation for every limit',()=>{
  }
 });
 test('invalid limits rejected; default equals explicit five',()=>{
- for(const activeSlots of [0,1,6,2.5,NaN])assert.throws(()=>createSimulator(model,stacks,{cameras,activeSlots}));
+ for(const activeSlots of [0,1,7,2.5,NaN])assert.throws(()=>createSimulator(model,stacks,{cameras,activeSlots}));
  assert.deepEqual(createSimulator(model,stacks,{cameras}).observe(),createSimulator(model,stacks,{cameras,activeSlots:5}).observe());
 });
 test('buried active colors block exactly when enabled slots fill',()=>{
