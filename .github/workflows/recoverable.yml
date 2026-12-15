@@ -1,0 +1,42 @@
+name: Recoverability GP-13.9.1a
+on:
+  push:
+    branches: [main]
+    paths: ['src/cognitive-recoverable.mjs','tests/recoverable-*','.github/workflows/recoverable.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [h01,h23,h45]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/recoverable-agents.test.mjs
+      - run: node tests/recoverable-run.mjs ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recoverable-${{ matrix.group }}
+          path: recoverable-results/
+  aggregate:
+    needs: compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: recoverable-*
+          path: recoverable-results
+      - run: node tests/recoverable-summary.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recoverable-summary
+          path: recoverable-summary.json
