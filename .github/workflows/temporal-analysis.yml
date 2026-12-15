@@ -1,0 +1,24 @@
+name: Temporal decisions GP-13.8.4.3
+on:
+  push:
+    branches: [main]
+    paths: ['src/temporal-analysis.mjs','src/fork-analysis.mjs','src/gameplay-simulator.mjs','tests/temporal-analysis*','.github/workflows/temporal-analysis.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/temporal-analysis-run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gp13-8-4-3-results
+          path: temporal-results/
+      - run: cat temporal-results/report.md >> "$GITHUB_STEP_SUMMARY"
