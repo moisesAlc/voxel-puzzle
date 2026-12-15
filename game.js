@@ -857,7 +857,7 @@ function syncLabDialog(){
   $('lab-start').disabled=labBusy||!config;
   $('lab-random').disabled=labBusy;
   const cube=$('lab-model').value==='cube';
-  $('lab-model').disabled=labBusy;$('lab-generator').disabled=labBusy||!cube;$('lab-mechanic').disabled=labBusy||cube;$('lab-profile').disabled=labBusy||cube;$('lab-seed').disabled=labBusy;
+  $('lab-model').disabled=labBusy;$('lab-generator').disabled=labBusy||!cube;$('lab-generator').hidden=!cube;$('lab-generator-label').hidden=!cube;$('lab-mechanic').disabled=labBusy||cube;$('lab-profile').disabled=labBusy||cube;$('lab-seed').disabled=labBusy;
   if(cube){$('lab-mechanic').value='spatial-stacks';$('lab-profile').value='normal';}
   $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Cubo estratégico — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?'343 voxels · 8 cores · 4 pilhas · 5 espaços · perfil normal. Geradores ainda não balanceados.':'951 voxels · Coletores de capacidade variável · Progresso independente';
   $('lab-close').disabled=labBusy;
@@ -866,7 +866,8 @@ function syncLabDialog(){
 function openLab(){
   if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
   saveProgress();
-  const config=labMode?labConfig:validLabConfig(labStore.active)?labStore.active:{model:'cube',generator:'original',mechanic:'spatial-stacks',profile:'normal',seed:1};
+  const active=labMode?labConfig:labStore.active;
+  const config=validLabConfig(active)&&active.model!=='cube'?active:{model:'heart',mechanic:'spatial-stacks',profile:'normal',seed:1};
   $('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'original';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
