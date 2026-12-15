@@ -1,5 +1,6 @@
-import {DESCENDING as PROGRESSION} from './src/p02-progression.mjs?v=gp13-descending1';
-import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs?v=gp13-descending1';
+import {nextLabConfig} from './src/lab-navigation.mjs?v=gp13-descending2';
+import {DESCENDING as PROGRESSION} from './src/p02-progression.mjs?v=gp13-descending2';
+import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs?v=gp13-descending2';
 import * as THREE from 'three';
 import {createView} from './src/voxel-visibility.mjs';
 import {findSpatialWitness,verifySpatialWitness,orbitCameras} from './src/spatial-solvability.mjs';
@@ -135,16 +136,34 @@ function nextAction(){
 }
 let navigatingNext=false;
 async function goNext(){
-  if(navigatingNext)return;
+  if(navigatingNext||labBusy)return;
   navigatingNext=true;
-  victoryNext.disabled=true;$('next-level').disabled=true;
+  victoryLabNext.disabled=true;victoryNext.disabled=true;$('next-level').disabled=true;
   try{
     if(labMode){await loadLevel(resumeIndex());return;}
     const action=nextAction();
     if(action.index<0){await openGallery();return;}
     await loadLevel(action.index);
   }catch(e){say(e.message);if(!victoryPanel.hidden)victoryStats.textContent=e.message;}
-  finally{navigatingNext=false;victoryNext.disabled=false;$('next-level').disabled=false;}
+  finally{navigatingNext=false;victoryLabNext.disabled=false;victoryNext.disabled=false;$('next-level').disabled=false;}
+}
+async function goNextLab(){
+  if(navigatingNext||labBusy||!labMode||!ended||vox?.size)return;
+  const config=nextLabConfig(labConfig);
+  if(!config){openLab();return;}
+  navigatingNext=true;labBusy=true;
+  victoryLabNext.disabled=true;victoryNext.disabled=true;$('next-level').disabled=true;
+  const oldText=victoryLabNext.textContent;
+  victoryLabNext.textContent='Carregando próximo desafio…';
+  try{
+    // Resume existing progress; do not silently overwrite a saved challenge.
+    await loadLab(config,true);
+  }catch(e){say(e.message);if(!victoryPanel.hidden)victoryStats.textContent=e.message;}
+  finally{
+    navigatingNext=false;labBusy=false;
+    victoryLabNext.disabled=false;victoryNext.disabled=false;$('next-level').disabled=false;
+    if(!victoryPanel.hidden&&labConfig?.generator!==config.generator)victoryLabNext.textContent=oldText;
+  }
 }
 function resumeIndex(){
   const active=levels.indexOf(progress.active);
@@ -483,16 +502,20 @@ const victoryTitle=document.createElement('h2');victoryTitle.textContent='Fase c
 const victoryStats=document.createElement('p');victoryStats.style.color='#e8d5ff';
 const victoryNext=document.createElement('button');victoryNext.type='button';victoryNext.style.background='#8050c9';victoryNext.style.width='100%';
 victoryNext.onclick=goNext;
-victoryCard.append(trophy,victoryTitle,victoryStats,victoryNext);victoryPanel.append(victoryCard);host.append(victoryPanel);
+const victoryLabNext=document.createElement('button');victoryLabNext.type='button';victoryLabNext.hidden=true;victoryLabNext.style.width='100%';victoryLabNext.style.marginBottom='8px';victoryLabNext.style.background='#8050c9';victoryLabNext.onclick=goNextLab;
+victoryCard.append(trophy,victoryTitle,victoryStats,victoryLabNext,victoryNext);victoryPanel.append(victoryCard);host.append(victoryPanel);
 function hideVictory(){
   victoryPanel.hidden=true;victoryPanel.style.display='none';
   if(victoryCard.getAnimations)victoryCard.getAnimations().forEach(a=>a.cancel());
-  victoryNext.disabled=false;
+  victoryNext.disabled=false;victoryLabNext.disabled=false;victoryLabNext.hidden=true;
 }
 function showVictory(celebrate=true){
   const action=nextAction();
   victoryTitle.textContent=labMode?'Desafio concluído!':action.complete?'Jogo concluído!':level===0?'Treinamento concluído!':'Fase concluída!';
   victoryStats.textContent=!labMode&&action.complete?'Parabéns! Você concluiu todas as '+(levels.length-1)+' fases.':model.name+' · '+removed+' cubos coletados';
+  const next=labMode?nextLabConfig(labConfig):null;
+  victoryLabNext.hidden=!labMode;
+  victoryLabNext.textContent=next?'Próximo desafio — '+next.generator.toUpperCase():'Escolher outro desafio';
   victoryNext.textContent=labMode?'Voltar à campanha':action.label;
   $('next-level').textContent=victoryNext.textContent;
   victoryPanel.setAttribute('aria-label',victoryTitle.textContent);
@@ -875,7 +898,7 @@ function openLab(){
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
 function generateCubeInWorker(config){return new Promise((resolve,reject)=>{
-  const worker=new Worker(new URL('./src/lab-cube-worker.mjs?v=gp13-descending1',import.meta.url),{type:'module'});
+  const worker=new Worker(new URL('./src/lab-cube-worker.mjs?v=gp13-descending2',import.meta.url),{type:'module'});
   const timer=setTimeout(()=>finish(new Error('Geração excedeu 120 segundos. Tente outra seed.')),120000);
   function finish(err,result){clearTimeout(timer);worker.terminate();if(err)reject(err);else resolve(result);}
   worker.onmessage=({data})=>data.ok?finish(null,data.result):finish(new Error(data.error));worker.onerror=()=>finish(new Error('Falha no gerador experimental.'));worker.postMessage({config});

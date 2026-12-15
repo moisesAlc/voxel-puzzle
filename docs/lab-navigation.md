@@ -1,0 +1,2 @@
+# Lab victory navigation
+On Lab victory, next challenge follows N1 → N2 → N3 → N4 → P02, preserving slot count and seed. Existing saves are resumed rather than overwritten. At P02 or heart, the additional button opens the Lab selector. Campaign victory remains unchanged. Both buttons disabled during navigation. Errors stay on victory panel. Browser/mobile visual validation pending; unit tests cover order and configuration and static wiring.
