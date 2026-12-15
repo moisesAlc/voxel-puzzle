@@ -1,0 +1,23 @@
+name: P02 strategic dilemma GP-13.8.4.5d
+on:
+  push:
+    branches: [main]
+    paths: ['src/micro-p02.mjs','tests/p02-*','.github/workflows/p02.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/p02-dilemma.test.mjs
+      - run: node tests/p02-report.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p02-certification
+          path: p02-results/

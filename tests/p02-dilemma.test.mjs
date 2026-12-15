@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {p02Fixture,buildP02,constructP02Win,verifyP02Win} from '../src/micro-p02.mjs';
+import {analyzeDependencies} from '../src/strategic-dependencies.mjs';
+import {relaxedReachability} from '../src/dilemma-analysis.mjs';
+import {buildCubeLab} from '../src/lab-cube.mjs';
+test('P02 has equal partially fillable first choices and balanced capacities',()=>{const p=p02Fixture();assert.equal(p.model.voxels.length,67);assert.deepEqual(p.stacks[0][0],p.stacks[1][0]);assert.equal(analyzeDependencies(p.model).exposed[1],1);for(let c=0;c<4;c++)assert.equal(p.model.voxels.filter(v=>v[3]===c).length,p.stacks.flat().filter(q=>q.c===c).reduce((n,q)=>n+q.n,0));});
+test('P02 winning first choice replays; competing first choice exhaustively impossible with four slots',()=>{const p=buildP02();assert.ok(p.ok,JSON.stringify(p));assert.ok(verifyP02Win(p,p.certificate));assert.equal(p.certificate.actions[0].stack,0);assert.equal(p.contrast.loss.status,'proven-impossible');assert.equal(p.contrast.loss.cut,false);});
+test('additional capacity permits recovery from the other first choice',()=>{const p=p02Fixture();for(const activeSlots of [5,6]){const w=constructP02Win(p,{activeSlots,first:1});assert.ok(w.ok,JSON.stringify(w.metrics));assert.ok(verifyP02Win(p,w));}});
+test('Lab builds the certified P02 with four slots',()=>{const p=buildCubeLab({model:'cube',mechanic:'spatial-stacks',profile:'normal',generator:'p02',seed:1,activeSlots:4});assert.equal(p.model.id,'micro-p02-v1');assert.ok(verifyP02Win(p,p.certificate));});

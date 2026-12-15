@@ -859,16 +859,16 @@ function syncLabDialog(){
   const cube=$('lab-model').value==='cube';
   $('lab-slots').disabled=labBusy;$('lab-model').disabled=labBusy;$('lab-generator').disabled=labBusy||!cube;$('lab-generator').hidden=!cube;$('lab-generator-label').hidden=!cube;$('lab-mechanic').disabled=labBusy||cube;$('lab-profile').disabled=labBusy||cube;$('lab-seed').disabled=labBusy;
   if(cube){$('lab-mechanic').value='spatial-stacks';$('lab-profile').value='normal';}
-  $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Micro-puzzle — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?'64 voxels · 3 cores · 4 pilhas · 4 a 6 espaços. Dilema experimental.':'951 voxels · Coletores de capacidade variável · Progresso independente';
+  $('lab-art').hidden=cube;$('lab-model-title').textContent=cube?'Micro-puzzle — Experimental':'Coração — Experimental';$('lab-model-note').textContent=cube?'67 voxels · 4 cores · 4 pilhas · 4 a 6 espaços. Experimento de reserva de slots.':'951 voxels · Coletores de capacidade variável · Progresso independente';
   $('lab-close').disabled=labBusy;
-  $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*((cube?64:951)-s.remaining.length)/(cube?64:951))+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
+  $('lab-status').textContent=s&&Array.isArray(s.remaining)?'Partida salva · '+Math.floor(100*((cube?67:951)-s.remaining.length)/(cube?67:951))+'% · '+({won:'Concluída',lost:'Derrota',playing:'Em andamento'}[s.ended]||''):'Nenhuma partida salva para esta combinação.';
 }
 function openLab(){
   if(labBusy||galleryBusy||settingsBusy||navigatingNext)return;
   saveProgress();
   const active=labMode?labConfig:labStore.active;
-  const config=validLabConfig(active)&&active.model!=='cube'?active:{model:'heart',mechanic:'spatial-stacks',profile:'normal',seed:1};
-  $('lab-slots').value=String(config.activeSlots??4);$('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'micro';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
+  const config=validLabConfig(active)&&(active.model!=='cube'||active.generator==='p02')?active:{model:'cube',generator:'p02',mechanic:'spatial-stacks',profile:'normal',seed:1,activeSlots:4};
+  $('lab-slots').value=String(config.activeSlots??4);$('lab-model').value=config.model||'heart';$('lab-generator').value=config.generator||'p02';$('lab-mechanic').value=config.mechanic||'linear';$('lab-profile').value=config.profile;$('lab-seed').value=String(config.seed);
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
 function generateCubeInWorker(config){return new Promise((resolve,reject)=>{
