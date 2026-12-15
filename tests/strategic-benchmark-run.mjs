@@ -1,0 +1,10 @@
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {benchmarkModels,markdownReport} from '../src/strategic-benchmark.mjs';
+const heart=JSON.parse(readFileSync(new URL('../models/heart.json',import.meta.url),'utf8'));
+const seeds=process.env.BENCH_SEEDS?process.env.BENCH_SEEDS.split(',').map(Number):[1,2,3,4,5];
+const result=benchmarkModels(heart,{seeds});
+mkdirSync('benchmark-results',{recursive:true});
+writeFileSync('benchmark-results/gp13-7.json',JSON.stringify(result,null,2)+'\n');
+const md=markdownReport(result);writeFileSync('benchmark-results/gp13-7.md',md);
+console.log(md);
+if(!result.configs.length||!result.groups.some(g=>g.model==='heart'&&g.n)||!result.groups.some(g=>g.model==='strategic-cube'&&g.n))throw Error('Missing certified model coverage');
