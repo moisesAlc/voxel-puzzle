@@ -1,5 +1,5 @@
 // GP-13.8.3: experimental certified risk-prefix generator.
-import {structuralMetrics} from './strategic-metrics.mjs';
+import {structuralMetrics} from './structural-metrics.mjs';
 import {verifySpatialWitness,findSpatialWitness} from './spatial-solvability.mjs';
 import {traceExposure} from './strategic-dependencies.mjs';
 import {distributeQueue} from './four-stacks.mjs';
