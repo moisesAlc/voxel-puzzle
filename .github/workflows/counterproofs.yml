@@ -1,0 +1,53 @@
+name: Playable counterproofs GP-13.9.2d
+on:
+  push:
+    branches: [main]
+    paths: ['src/counterproof-families.mjs','tests/counterproof-*','.github/workflows/counterproofs.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/counterproof-families.test.mjs
+  compare:
+    needs: certify
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        family: [cp01,cp02,cp03,cp04,cp05,cp06,cp07,cp08]
+        h: [0,1,2,3,4,5]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/counterproof-run.mjs ${{ matrix.family }} ${{ matrix.h }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: counterproof-${{ matrix.family }}-${{ matrix.h }}
+          path: counterproof-results/
+  aggregate:
+    needs: compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: counterproof-*
+          path: counterproof-results
+      - run: node tests/counterproof-summary.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: counterproof-summary
+          path: counterproof-summary.json

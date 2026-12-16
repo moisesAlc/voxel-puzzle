@@ -1,6 +1,8 @@
-import {nextLabConfig} from './src/lab-navigation.mjs?v=gp13-families1';
-import {FAMILIES as PROGRESSION} from './src/strategic-families.mjs?v=gp13-families1';
-import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs?v=gp13-families1';
+import {nextLabConfig} from './src/lab-navigation.mjs?v=gp13-cp1';
+import {FAMILIES} from './src/strategic-families.mjs?v=gp13-families1';
+import {COUNTERPROOFS} from './src/counterproof-families.mjs?v=gp13-cp1';
+const PROGRESSION={...FAMILIES,...COUNTERPROOFS};
+import {LAB_GENERATORS,validCubeConfig,cubeLabId} from './src/lab-cube.mjs?v=gp13-cp1';
 import * as THREE from 'three';
 import {createView} from './src/voxel-visibility.mjs';
 import {findSpatialWitness,verifySpatialWitness,orbitCameras} from './src/spatial-solvability.mjs';
@@ -898,7 +900,7 @@ function openLab(){
   $('lab-error').textContent='';syncLabDialog();labDialog.showModal();
 }
 function generateCubeInWorker(config){return new Promise((resolve,reject)=>{
-  const worker=new Worker(new URL('./src/lab-cube-worker.mjs?v=gp13-families1',import.meta.url),{type:'module'});
+  const worker=new Worker(new URL('./src/lab-cube-worker.mjs?v=gp13-cp1',import.meta.url),{type:'module'});
   const timer=setTimeout(()=>finish(new Error('Geração excedeu 120 segundos. Tente outra seed.')),120000);
   function finish(err,result){clearTimeout(timer);worker.terminate();if(err)reject(err);else resolve(result);}
   worker.onmessage=({data})=>data.ok?finish(null,data.result):finish(new Error(data.error));worker.onerror=()=>finish(new Error('Falha no gerador experimental.'));worker.postMessage({config});
