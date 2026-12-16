@@ -1,0 +1,28 @@
+name: Strategic graph and resource metrics GP-13.9.4a-d
+on:
+  push:
+    branches: [main]
+    paths: ['src/strategic-metrics.mjs','tests/strategic-metrics*','.github/workflows/strategic-metrics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyze:
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        family: [p02,f02,f03,f04,f05,f06,cp01,cp02,cp03,cp04,cp05,cp06,cp07,cp08]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/strategic-metrics.test.mjs
+      - run: node tests/strategic-metrics-run.mjs ${{ matrix.family }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strategic-metrics-${{ matrix.family }}
+          path: strategic-metrics-results/

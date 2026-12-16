@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {buildP02} from '../src/micro-p02.mjs';
+import {buildFamily,FAMILIES} from '../src/strategic-families.mjs';
+import {buildCounterproof} from '../src/counterproof-families.mjs';
+import {buildStateGraph,analyzeGraph,minimumSlots,dependencyGraph} from '../src/strategic-metrics.mjs';
+import {createSimulator} from '../src/gameplay-simulator.mjs';
+import {mkdirSync,writeFileSync} from 'node:fs';
+const kind=process.argv[2],p=kind==='p02'?buildP02():Object.hasOwn(FAMILIES,kind)?buildFamily(kind):buildCounterproof(kind);
+assert.ok(p.ok);const start=Date.now(),g=buildStateGraph(p,{maxStates:120,maxProofNodes:10000}),metrics=analyzeGraph(g),slots=minimumSlots(p,{maxProofNodes:50000,maxSearchNodes:20,reference:p.certificate}),dependencies=dependencyGraph(createSimulator(p.model,p.stacks,{activeSlots:4}).snapshot());
+const row={kind,elapsedMs:Date.now()-start,metrics,slots,dependencies,graph:g};
+mkdirSync('strategic-metrics-results',{recursive:true});writeFileSync('strategic-metrics-results/'+kind+'.json',JSON.stringify(row,null,2));console.log(JSON.stringify({kind,elapsedMs:row.elapsedMs,metrics,slots:{...slots,rows:slots.rows.map(({witness,...r})=>r)},dependencyCycles:dependencies.cycles.length}));
