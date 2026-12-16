@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {inferDemand,inferPaths,planDeductive,deductiveAgent} from '../src/cognitive-deductive.mjs';
+import {spatialMemory} from '../src/cognitive-mental.mjs';
+import {permutations,permuteObservation} from '../src/cognitive-calibration.mjs';
+const q=(c,n)=>({c,n});
+const obs={status:'playing',camera:0,cameraCount:1,remaining:12,activeSlots:4,slots:[null,null,null,null],states:[],stacks:[[q(1,2),q(2,1),q(2,1)],[q(1,2)],[],[]],legalStacks:[0,1],visible:[...Array.from({length:6},(_,i)=>({id:i+',0,0',c:0})),{id:'6,0,0',c:1}]};
+const mem=o=>spatialMemory().update(o);
+test('conservation derives missing color capacity and unique possible tail',()=>{const a=inferDemand(obs,mem(obs).known);assert.equal(a.hiddenTotal,6);assert.equal(a.requirements[0].lower,6);assert.equal(a.requirements[0].forcedPile,0);});
+test('counterexample: multiple full previews leave location ambiguous',()=>{const o={...obs,remaining:14,stacks:[obs.stacks[0],[q(1,2),q(3,1),q(3,1)],[],[]]};const a=inferDemand(o,mem(o).known);assert.equal(a.requirements[0].forcedPile,null);assert.deepEqual(a.requirements[0].possiblePiles,[0,1]);});
+test('counterexample: long preview alone proves no missing demand',()=>{const o={...obs,remaining:8,stacks:[[q(0,6),q(1,1),q(2,1)],[],[],[]],legalStacks:[0]};const a=inferDemand(o,mem(o).known);assert.equal(a.hiddenTotal,0);assert.equal(a.requirements.length,0);assert.equal(planDeductive(o,mem(o)).active,false);});
+test('counterexample: known active capacity counts, no double counting',()=>{const o={...obs,remaining:12,slots:[q(0,6),null,null,null]};assert.equal(inferDemand(o,mem(o).known).requirements.length,0);});
+test('counterexample: inconsistent observations do not manufacture a tail',()=>{const o={...obs,stacks:[[q(1,2)],[q(1,2)],[],[]]};assert.equal(inferDemand(o,mem(o).known).consistent,false);});
+test('protect unique unlocking route with a reservation of four slots',()=>{const p=inferPaths(obs,mem(obs).known);assert.equal(p.paths[0].reachable,true);assert.equal(p.alternatives.find(a=>a.i===1).forcedLost,1);assert.equal(p.alternatives.find(a=>a.i===0).forcedLost,0);for(let h=0;h<=5;h++)assert.equal(planDeductive(obs,mem(obs),{horizon:h}).choice,0);});
+test('all pile permutations preserve distinct semantic choice; hidden metadata ignored',()=>{for(const p of permutations([0,1,2,3])){const o=permuteObservation(obs,p);assert.equal(p[planDeductive(o,mem(o)).choice],0);}assert.deepEqual(deductiveAgent(0)({...obs,hidden:1}),deductiveAgent(0)({...obs,hidden:2}));});

@@ -1,0 +1,42 @@
+name: Conservation inference GP-13.9.2b
+on:
+  push:
+    branches: [main]
+    paths: ['src/cognitive-deductive.mjs','tests/deductive-*','.github/workflows/deductive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [h01,h23,h45]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/deductive-agents.test.mjs
+      - run: node tests/deductive-run.mjs ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deductive-${{ matrix.group }}
+          path: deductive-results/
+  aggregate:
+    needs: compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deductive-*
+          path: deductive-results
+      - run: node tests/deductive-summary.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deductive-summary
+          path: deductive-summary.json
