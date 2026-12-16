@@ -15,7 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Cache key in index.html is current
+        run: npm run cache-key:check
       - name: Game entry module graph links
         run: node -e "import('./src/lab-cube.mjs').then(()=>console.log('lab-cube ok'))"
       - name: Unit tests
-        run: node --test tests/*.test.mjs
+        run: npm test
