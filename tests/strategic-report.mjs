@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {structuralMetrics,preliminarySCI} from '../src/strategic-metrics.mjs';
+import {structuralMetrics,preliminarySCI} from '../src/structural-metrics.mjs';
 for(const id of ['heart','strategic-cube']){
  const model=JSON.parse(readFileSync(new URL('../models/'+id+'.json',import.meta.url),'utf8'));
  const metrics=structuralMetrics(model);

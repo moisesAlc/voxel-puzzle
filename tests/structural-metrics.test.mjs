@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {structuralMetrics,preliminarySCI} from '../src/structural-metrics.mjs';
+import {generateStrategicCube} from '../src/strategic-cube.mjs';
+const model=(voxels,colors=['a','b'])=>({voxels,colors});
+test('single voxel has finite zero depth and fragmentation',()=>{const m=structuralMetrics(model([[0,0,0,0]]));assert.equal(m.normalizedEntropy,0);assert.equal(m.fragmentation,0);assert.equal(m.maxDepth,0);assert.equal(m.asymmetry,0);});
+test('two different adjacent colors have maximal entropy and mixed adjacency',()=>{const m=structuralMetrics(model([[0,0,0,0],[1,0,0,1]]));assert.equal(m.normalizedEntropy,1);assert.equal(m.mixedAdjacency,1);assert.equal(m.regionCount,2);assert.deepEqual(m.reflectionMismatch,[1,0,0]);});
+test('disconnected components counted separately',()=>{const m=structuralMetrics(model([[0,0,0,0],[2,0,0,0]]));assert.equal(m.regionCount,2);assert.equal(m.fragmentation,1);});
+test('solid cube depth, hidden colors and contacts',()=>{const v=[];for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++)v.push([x,y,z,x===0&&y===0&&z===0?1:0]);const m=structuralMetrics(model(v));assert.deepEqual(m.depthHistogram,[26,1]);assert.deepEqual(m.hiddenColors,[1]);assert.equal(m.crossDepthContacts,6);assert.equal(m.outwardContacts[0][1],6);assert.equal(m.crossDepthShare,1);});
+test('translation and insertion order do not change metrics',()=>{const a=generateStrategicCube(1),b={...a,voxels:a.voxels.map(([x,y,z,c])=>[x+10,y-20,z+3,c]).reverse()};assert.deepEqual(structuralMetrics(a),structuralMetrics(b));});
+test('strategic cube exact structural invariants and SCI range',()=>{const m=structuralMetrics(generateStrategicCube(1));assert.deepEqual(m.depthHistogram,[218,98,26,1]);assert.deepEqual(m.hiddenColors,[6,7]);assert.equal(m.colors,8);const s=preliminarySCI(m);assert.ok(s.score>=0&&s.score<=100);assert.equal(s.behavioralValidated,false);});
+test('invalid geometry rejected',()=>{assert.throws(()=>structuralMetrics(model([])));assert.throws(()=>structuralMetrics(model([[0,0,0,2]])));});
