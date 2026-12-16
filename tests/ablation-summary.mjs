@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {FACTORS,configs} from '../src/cognitive-ablation.mjs';
+const groups=readdirSync('ablation-results',{recursive:true}).filter(f=>f.endsWith('.json')).map(f=>JSON.parse(readFileSync('ablation-results/'+f,'utf8')));
+assert.equal(groups.length,48);const rows=groups.flatMap(g=>g.rows),factorial=rows.filter(r=>r.mask!==undefined),controls=rows.filter(r=>r.control);
+assert.equal(factorial.length,9216);assert.equal(controls.length,576);assert.equal(new Set(rows.map(r=>JSON.stringify([r.mask??r.control,r.h,r.perm]))).size,9792);
+const win=r=>Number(r.status==='won'),pop=m=>FACTORS.filter((_,i)=>m&(1<<i)).length;
+const summary=configs().map(c=>{const a=factorial.filter(r=>r.mask===c.mask);return {mask:c.mask,factors:FACTORS.filter(k=>c[k]),size:pop(c.mask),wins:a.reduce((n,r)=>n+win(r),0),n:a.length,byH:Array.from({length:6},(_,h)=>a.filter(r=>r.h===h).reduce((n,r)=>n+win(r),0)),ms:a.reduce((n,r)=>n+r.ms,0),nodes:a.reduce((n,r)=>n+r.stats.nodes,0),rotations:a.reduce((n,r)=>n+r.rotations,0),cuts:a.reduce((n,r)=>n+r.stats.cuts,0),other:a.filter(r=>!['won','blocked'].includes(r.status)).length};});
+const perfect=summary.filter(s=>s.wins===144),minSize=perfect.length?Math.min(...perfect.map(s=>s.size)):null;
+const minimum=perfect.filter(s=>s.size===minSize);
+const perH=Array.from({length:6},(_,h)=>{const a=summary.filter(s=>s.byH[h]===24),min=a.length?Math.min(...a.map(s=>s.size)):null;return {h,min,configs:a.filter(s=>s.size===min).map(s=>s.mask)};});
+const effects=FACTORS.map((name,i)=>{const on=summary.filter(s=>s.mask&(1<<i)),off=summary.filter(s=>!(s.mask&(1<<i)));return {name,onWins:on.reduce((n,s)=>n+s.wins,0),offWins:off.reduce((n,s)=>n+s.wins,0),nEach:4608,dropFull:summary[63].wins-summary[63^(1<<i)].wins};});
+const controlSummary=Object.fromEntries(['original','recoverable','mental','deductive'].map(k=>[k,{n:144,wins:controls.filter(r=>r.control===k).reduce((n,r)=>n+win(r),0)}]));
+const anchorMismatch=controls.filter(r=>['mental','deductive'].includes(r.control)).filter(r=>{const x=factorial.find(a=>a.mask===(r.control==='mental'?48:63)&&a.h===r.h&&JSON.stringify(a.perm)===JSON.stringify(r.perm));return x.status!==r.status||x.actions!==r.actions||x.rotations!==r.rotations;}).length;
+const result={trajectories:rows.length,minimum,perH,effects,controlSummary,anchorMismatch,summary};console.log(JSON.stringify(result));writeFileSync('ablation-summary.json',JSON.stringify(result,null,2));assert.equal(anchorMismatch,0);

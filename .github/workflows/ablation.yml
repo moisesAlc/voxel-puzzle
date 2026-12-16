@@ -1,0 +1,44 @@
+name: Cognitive ablation GP-13.9.2c
+on:
+  push:
+    branches: [main]
+    paths: ['src/cognitive-ablation.mjs','tests/ablation-*','.github/workflows/ablation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  factorial:
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        shard: [0,1,2,3,4,5,6,7]
+        h: [0,1,2,3,4,5]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/ablation-agents.test.mjs
+      - run: node tests/ablation-run.mjs ${{ matrix.shard }} ${{ matrix.h }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ablation-${{ matrix.shard }}-${{ matrix.h }}
+          path: ablation-results/
+  aggregate:
+    needs: factorial
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ablation-*
+          path: ablation-results
+      - run: node tests/ablation-summary.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ablation-summary
+          path: ablation-summary.json

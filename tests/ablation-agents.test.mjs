@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {configs,FACTORS,ablationPlan,ablationAgent} from '../src/cognitive-ablation.mjs';
+import {spatialMemory,planMental,mentalAgent} from '../src/cognitive-mental.mjs';
+import {planDeductive,deductiveAgent} from '../src/cognitive-deductive.mjs';
+import {p02Fixture} from '../src/micro-p02.mjs';
+import {simulateGame,createSimulator} from '../src/gameplay-simulator.mjs';
+test('complete factorial design',()=>{const c=configs();assert.equal(c.length,64);assert.equal(new Set(c.map(x=>JSON.stringify(FACTORS.map(k=>x[k])))).size,64);});
+test('all-on planner matches deductive control',()=>{const p=p02Fixture(),o=createSimulator(p.model,p.stacks,{activeSlots:4}).observe(),m=spatialMemory().update(o);for(let h=0;h<=5;h++){const a=ablationPlan(o,m,configs()[63],{horizon:h}),b=planDeductive(o,m,{horizon:h});assert.deepEqual(a.candidates,b.candidates);assert.equal(a.choice,b.choice);}});
+test('no deduction weights leaves mental scores unchanged',()=>{const p=p02Fixture(),o=createSimulator(p.model,p.stacks,{activeSlots:4}).observe(),m=spatialMemory().update(o);const a=ablationPlan(o,m,configs()[48]),b=planMental(o,m);assert.deepEqual(a.candidates.map(x=>[x.i,x.score]),b.candidates.map(x=>[x.i,x.score]));});
+test('all-on and mental anchor reproduce real control action histories',()=>{const p=p02Fixture(),opts={activeSlots:4,maxActions:1500,cacheEnabled:true};for(const [mask,control] of [[63,deductiveAgent(0)],[48,mentalAgent(0)]]){const a=simulateGame(p.model,p.stacks,ablationAgent(0,configs()[mask]),opts),b=simulateGame(p.model,p.stacks,control,opts);assert.equal(a.status,b.status);assert.deepEqual(a.history,b.history);}});
+test('switches independently gate score terms and never read hidden fields',()=>{const p=p02Fixture(),o=createSimulator(p.model,p.stacks,{activeSlots:4}).observe(),m=spatialMemory().update(o);for(const c of configs()){const a=ablationPlan(o,m,c);if(!c.risk)assert.ok(a.candidates.every(x=>x.risk===0));if(!c.information)assert.ok(a.candidates.every(x=>x.information===0));assert.deepEqual(ablationAgent(0,c)({...o,hidden:1}),ablationAgent(0,c)({...o,hidden:2}));}});
