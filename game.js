@@ -14,7 +14,18 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 const $=id=>document.getElementById(id), host=$('scene');
 let colors,names,materials,model,level=0;
 const levels=['training','heart','croissant','apple','strawberry','watermelon','mushroom','cake','burger','duck','bear'];
-const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(38,1,.1,100),renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+// Without WebGL the renderer throws at startup and the page stays blank.
+// Explain why instead, and stop before any game state is wired up.
+function webglUnavailable(error){
+  host.innerHTML='<div role="alert" style="height:100%;display:grid;place-items:center;text-align:center;padding:16px;font-size:15px;line-height:1.5;color:#e1d1ff">Este jogo precisa de WebGL para mostrar o modelo 3D, e ele está desativado ou indisponível neste navegador.<br><br>Tente atualizar o navegador, ativar a aceleração de hardware ou abrir em outro aparelho.</div>';
+  for(const b of document.querySelectorAll('main button'))b.disabled=true;
+  throw error||Error('WebGL unavailable');
+}
+function hasWebGL(){try{const c=document.createElement('canvas');return !!(c.getContext('webgl2')||c.getContext('webgl'));}catch{return false;}}
+if(!hasWebGL())webglUnavailable();
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});}catch(e){webglUnavailable(e);}
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(38,1,.1,100);
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);camera.position.set(17,12,23);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enablePan=false;controls.enableDamping=true;controls.minDistance=15;controls.maxDistance=45;
 // VQ-09: voxel colors are unlit and independent of camera and scene lighting.
