@@ -11,6 +11,7 @@
     "serve": "python3 -m http.server 8000",
     "cache-key": "node scripts/cache-key.mjs",
     "cache-key:check": "node scripts/cache-key.mjs --check",
+    "test:e2e": "node --test tests/e2e/*.e2e.mjs",
     "thumbnails": "node scripts/render-thumbnails.mjs"
   }
 }

@@ -38,6 +38,18 @@ npm test             # todos os testes
 
 O jogo precisa de um navegador com WebGL.
 
+### Teste no navegador
+
+`tests/e2e/browser.e2e.mjs` abre o jogo num Chromium headless com WebGL por software e verifica que a cena é desenhada sem erros, que cada módulo carrega uma vez com a chave de cache atual, que escolher um coletor recolhe cubos e que o Laboratório gera um cubo no worker. Roda no CI a cada push e pull request; os prints de cada teste ficam nos artefatos do workflow **Browser smoke test**.
+
+Para rodar localmente:
+
+```sh
+npm install --no-save playwright@1.56.1 three@0.180.0
+npx playwright install chromium
+npm run test:e2e
+```
+
 ### Chave de cache
 
 O GitHub Pages guarda arquivos em cache por cerca de 10 minutos. Para que o navegador baixe a versão nova depois de um deploy, o `index.html` carrega `game.js?v=CHAVE` e traz um import map que aponta cada módulo de `src/` para `?v=CHAVE`. A chave é um hash do código.
@@ -52,4 +64,4 @@ Não coloque `?v=` nos imports dentro do código: isso faria o navegador carrega
 
 ## Publicação
 
-Cada push em `main` publica o site pelo GitHub Pages. O workflow **All tests** roda a checagem da chave de cache e todos os testes em cada push e pull request; os demais workflows rodam experimentos específicos quando os arquivos deles mudam.
+Cada push em `main` publica o site pelo GitHub Pages. Os workflows **All tests** (chave de cache e testes unitários) e **Browser smoke test** rodam em cada push e pull request; os demais workflows rodam experimentos específicos quando os arquivos deles mudam.
