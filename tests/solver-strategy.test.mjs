@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSimulator} from '../src/gameplay-simulator.mjs';
+import {p02Fixture,constructP02Win} from '../src/micro-p02.mjs';
+import {classifyState,analyzeStrategy} from '../src/omniscient-solver.mjs';
+import {readFileSync} from 'node:fs';
+test('P02 first bad choice proven irreversible; good witness verified',()=>{const p=p02Fixture(),c=constructP02Win(p),s=createSimulator(p.model,p.stacks,{activeSlots:4,cameras:c.cameras,cacheEnabled:true});assert.equal(classifyState(s.snapshot(),{witness:c.actions}).status,'recoverable');s.step({type:'select',stack:1});assert.equal(classifyState(s.snapshot()).status,'irreversible');assert.equal(classifyState(s.snapshot(),{maxProofNodes:1,maxSearchNodes:0}).status,'unknown');});
+test('invalid witness is not accepted and zero search cannot certify relaxed win',()=>{const p=p02Fixture(),s=createSimulator(p.model,p.stacks,{activeSlots:4});assert.equal(classifyState(s.snapshot(),{witness:[{type:'select',stack:99}],maxSearchNodes:0,maxProofNodes:1}).status,'unknown');});
+test('reference path audit classifies chosen edges as recoverable and finds a dilemma',()=>{const p=p02Fixture(),c=constructP02Win(p),a=analyzeStrategy(p,c,{maxSearchNodes:0,treeDepth:0});assert.ok(a.metrics.criticalDecisions>0);assert.ok(a.decisions.every(d=>d.alternatives.find(e=>e.pile===d.chosen).status==='recoverable'));assert.equal(a.metrics.selections,10);});
+test('solver is not imported by player or Lab code',()=>{for(const p of ['game.js','src/lab-cube.mjs','src/cognitive-agents.mjs','src/cognitive-recoverable.mjs','src/cognitive-mental.mjs','src/cognitive-deductive.mjs','src/cognitive-ablation.mjs'])assert.ok(!readFileSync(new URL('../'+p,import.meta.url),'utf8').includes('omniscient-solver'));});

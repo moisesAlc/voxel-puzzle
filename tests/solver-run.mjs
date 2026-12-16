@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {buildP02} from '../src/micro-p02.mjs';
+import {buildFamily,FAMILIES} from '../src/strategic-families.mjs';
+import {buildCounterproof,COUNTERPROOFS} from '../src/counterproof-families.mjs';
+import {analyzeStrategy} from '../src/omniscient-solver.mjs';
+import {mkdirSync,writeFileSync} from 'node:fs';
+const kind=process.argv[2],slots=Number(process.argv[3]);
+const p=kind==='p02'?buildP02({activeSlots:slots}):Object.hasOwn(FAMILIES,kind)?buildFamily(kind,{activeSlots:slots}):buildCounterproof(kind,{activeSlots:slots});
+assert.ok(p.ok,kind);const start=Date.now();
+const result=analyzeStrategy(p,p.certificate,{maxProofNodes:50000,maxSearchNodes:12,maxTreeNodes:12,treeDepth:1});
+const row={kind,slots,elapsedMs:Date.now()-start,metrics:result.metrics,decisions:result.decisions};
+mkdirSync('solver-results',{recursive:true});writeFileSync('solver-results/'+kind+'-'+slots+'.json',JSON.stringify(row,null,2));console.log(JSON.stringify({kind,slots,elapsedMs:row.elapsedMs,metrics:row.metrics,decisions:row.decisions.map(d=>({selection:d.selection,remaining:d.remaining,counts:d.counts,dilemma:d.dilemma}))}));

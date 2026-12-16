@@ -1,0 +1,44 @@
+name: Omniscient strategic solver GP-13.9.4
+on:
+  push:
+    branches: [main]
+    paths: ['src/omniscient-solver.mjs','tests/solver-*','.github/workflows/solver.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyze:
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        family: [p02,f02,f03,f04,f05,f06,cp01,cp02,cp03,cp04,cp05,cp06,cp07,cp08]
+        slots: [4,5,6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/solver-strategy.test.mjs
+      - run: node tests/solver-run.mjs ${{ matrix.family }} ${{ matrix.slots }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solver-${{ matrix.family }}-${{ matrix.slots }}
+          path: solver-results/
+  aggregate:
+    needs: analyze
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: solver-*
+          path: solver-results
+      - run: node tests/solver-summary.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solver-summary
+          path: solver-summary.json
